@@ -278,17 +278,17 @@
   // Five minutes after every run. Stretches the front of the hip, then wakes up the glutes.
   const HIP_RESET = [
     { dur: 20, title: 'Get on the floor', sub: 'Step off the treadmill. Left knee down on something soft, right foot forward.' },
-    { dur: 45, title: 'Hip flexor stretch, left knee down', sub: 'Tuck your tailbone and squeeze the left glute. Lean forward only a little. You should feel it in the front of the left hip.' },
-    { dur: 45, title: 'Hip flexor stretch, right knee down', sub: 'Switch legs. Tuck, squeeze the right glute, tall chest.' },
-    { dur: 40, title: 'Glute bridge hold', sub: 'On your back, knees bent. Lift your hips and hold. Squeeze glutes, not your low back.' },
-    { dur: 30, title: 'Figure-four stretch, left', sub: 'On your back. Left ankle over right knee, pull the right thigh toward you.' },
-    { dur: 30, title: 'Figure-four stretch, right', sub: 'Switch sides.' }
+    { dur: 45, fig: 'hipflexor', title: 'Hip flexor stretch, left knee down', sub: 'Tuck your tailbone and squeeze the left glute. Lean forward only a little. You should feel it in the front of the left hip.' },
+    { dur: 45, fig: 'hipflexor', title: 'Hip flexor stretch, right knee down', sub: 'Switch legs. Tuck, squeeze the right glute, tall chest.' },
+    { dur: 40, fig: 'bridge', title: 'Glute bridge hold', sub: 'On your back, knees bent. Lift your hips and hold. Squeeze glutes, not your low back.' },
+    { dur: 30, fig: 'figure4', title: 'Figure-four stretch, left', sub: 'On your back. Left ankle over right knee, pull the right thigh toward you.' },
+    { dur: 30, fig: 'figure4', title: 'Figure-four stretch, right', sub: 'Switch sides.' }
   ];
   const WARMUP = [
-    { dur: 40, title: 'March in place', sub: 'Knees up to hip height, arms swinging.' },
-    { dur: 40, title: 'Bodyweight squats', sub: 'Slow and easy. Sit back, stand tall.' },
-    { dur: 40, title: 'Hip hinges', sub: 'Hands on hips, knees soft. Push your hips back, flat back, stand up.' },
-    { dur: 40, title: 'Arm circles', sub: 'Big circles, forward then backward.' }
+    { dur: 40, fig: 'marchnb', title: 'March in place', sub: 'Knees up to hip height, arms swinging.' },
+    { dur: 40, fig: 'squat', title: 'Bodyweight squats', sub: 'Slow and easy. Sit back, stand tall.' },
+    { dur: 40, fig: 'hinge', title: 'Hip hinges', sub: 'Hands on hips, knees soft. Push your hips back, flat back, stand up.' },
+    { dur: 40, fig: 'armcircles', title: 'Arm circles', sub: 'Big circles, forward then backward.' }
   ];
 
   function strengthSteps(week, which) {
@@ -302,12 +302,12 @@
         if (ex.hold) {
           const sides = ex.side ? ['left side', 'right side'] : [''];
           sides.forEach((side, k) => {
-            out.push({ t: 'timed', dur: k ? 6 : 8, head: 'GET READY', tone: 'rest', title: ex.name + (side ? ', ' + side : ''), sub: ex.cues.join(' '), group: place + ' · set ' + s + ' of ' + sets,
+            out.push({ t: 'timed', fig: row[0], dur: k ? 6 : 8, head: 'GET READY', tone: 'rest', title: ex.name + (side ? ', ' + side : ''), sub: ex.cues.join(' '), group: place + ' · set ' + s + ' of ' + sets,
               say: (k ? 'Switch. ' : '') + ex.name + (side ? ', ' + side : '') + ', ' + reps + ' seconds.' });
-            out.push({ t: 'timed', dur: reps, head: 'HOLD', tone: 'work', title: ex.name + (side ? ', ' + side : ''), sub: ex.cues.join(' '), group: place + ' · set ' + s + ' of ' + sets, say: 'Hold.' });
+            out.push({ t: 'timed', fig: row[0], dur: reps, head: 'HOLD', tone: 'work', title: ex.name + (side ? ', ' + side : ''), sub: ex.cues.join(' '), group: place + ' · set ' + s + ' of ' + sets, say: 'Hold.' });
           });
         } else {
-          out.push({ t: 'set', ex: row[0], title: ex.name, setNo: s, sets, reps: reps + (ex.side ? ' each side' : ''), cues: ex.cues, load: ex.load, start: ex.start || null, group: place,
+          out.push({ t: 'set', fig: row[0], ex: row[0], title: ex.name, setNo: s, sets, reps: reps + (ex.side ? ' each side' : ''), cues: ex.cues, load: ex.load, start: ex.start || null, group: place,
             say: s === 1 ? ex.name + '. ' + sets + ' sets of ' + reps + (ex.side ? ' each side.' : '.') : 'Set ' + s + '.' });
         }
         const last = s === sets && n === list.length - 1;
