@@ -529,3 +529,5 @@ test('suggestWorkoutId', () => {
   assert.equal(C.suggestWorkoutId({ ...base, lastCat: 'vo2', rideCount: 3 }), 'end60');
   for (const id of ['rec30', 'ss3x12', 'end60', 'thr3x10', 'vo2_4x4']) assert.ok(byId(id), id + ' exists');
 });
+
+require('./plan.test.js');

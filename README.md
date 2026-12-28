@@ -6,6 +6,37 @@ voice tells you what is coming, and the ride is saved so you can send it to
 Strava or Garmin. No account, no subscription, nothing to install except a
 browser.
 
+## The training plan (open the app, do what it says)
+
+The app opens on **Today**. It reads the date and shows the session for that
+day from a 24-week plan that ends at the Pigman sprint triathlon on Sunday,
+June 13, 2027. Week 1 starts Monday, December 28, 2026. Tap **Start** and
+follow along.
+
+- **Bike** days open the ride for that day. Connect the trainer, tap Start.
+- **Run** days are a treadmill timer. Each block shows a big countdown and the
+  speed to set, and a voice calls every change. Every run ends with a
+  five-minute hip routine on the floor. Set **Your easy speed** on the run
+  page once (a pace you can talk at); every other speed follows from it.
+- **Strength** days go one set at a time: the move, how to do it, the reps and
+  the dumbbell weight. Tap **Set done** and the rest timer runs. After the last
+  set of a lift it asks how the weight felt and sets the weight for next time.
+- Every lift, hold, warm-up move and stretch shows a stick figure moving from
+  the start position to the finish and back, next to the written cues.
+- **Swim** days (from week 9) are a checklist of sets to tick off at the pool.
+- Friday is always off. Every fourth week is lighter.
+
+A finished session gets a tick. Sessions you missed earlier in the week are
+listed under today's, to do or to let go. The arrows by the week title let you
+look ahead. **Add the whole plan to my calendar** makes a calendar file with
+one all-day entry per training day.
+
+Ticks, weights and your easy speed are stored on the iPad inside Bluefy, like
+the rides. Clearing Bluefy's website data clears them.
+
+Adding `?date=2027-03-01` to the address shows the app as it will look on that
+day.
+
 ## Set up the iPad (once)
 
 1. Install **Bluefy** from the App Store. It is free. Safari on iPad cannot do
@@ -93,11 +124,15 @@ or upload the file to Strava or Garmin Connect.
 
 ## For tinkerers
 
-Plain files, no build step: `index.html` (the app), `core.js` (the maths and
-Bluetooth byte handling), `workouts.js` (the workout list). Tests:
+Plain files, no build step: `index.html` (markup and styles), `app.js`,
+`views.js`, `plan-ui.js` and `main.js` (the app, in four parts), `core.js` (the maths and
+Bluetooth byte handling), `workouts.js` (the workout list), `plan.js` (the
+24-week plan: every run, lift and swim is data in that file), `figures.js`
+(the exercise figures: two or more poses per move, drawn as SVG). Tests:
 
     node --test test/        # unit tests, about a second
     node test/e2e.mjs        # full simulated rides in a headless browser, ~2 minutes
+    node test/plan.e2e.mjs   # the plan screens in a headless browser, ~1 minute
 
 Add `?sim=1` to the address for a fake trainer, and `&speed=60` to run it at 60
 times speed.
