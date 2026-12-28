@@ -128,6 +128,8 @@ async function main() {
     await page.goto(base + '/index.html');
     check('no test hooks without ?sim / ?speed', await page.evaluate(() => typeof window.__erg === 'undefined'));
     check('no Demo trainer button without ?sim=1', (await page.getByRole('button', { name: 'Demo trainer' }).count()) === 0);
+    check('without flags the app opens on Today (the training plan)', (await page.locator('#planWeek').count()) === 1);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
     check('plain-language note when Bluetooth is missing', /can.t do Bluetooth/.test(await page.textContent('body')));
     check('Connect Trainer button is there', (await page.getByRole('button', { name: 'Connect Trainer' }).count()) === 1);
     await page.context().close();
