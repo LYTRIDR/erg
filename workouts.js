@@ -34,6 +34,21 @@ const WORKOUTS = [
 
   // ---------------- RECOVERY ----------------
   {
+    id: "spin20", name: "Easy Spin 20", cat: "recovery",
+    desc: "Twenty minutes of easy pedaling, no targets and no FTP needed. You set the effort with your gears. Keep it easy enough to talk.",
+    steps: [{free: 1200, grade: 0, cue: "twenty minutes easy. You should be able to talk"}]
+  },
+  {
+    id: "spin30", name: "Easy Spin 30", cat: "recovery",
+    desc: "Thirty minutes of easy pedaling, no targets and no FTP needed. You set the effort with your gears. The first ride back: just turn the legs over.",
+    steps: [{free: 1800, grade: 0, cue: "thirty minutes easy. You should be able to talk"}]
+  },
+  {
+    id: "spin40", name: "Easy Spin 40", cat: "recovery",
+    desc: "Forty minutes of easy pedaling, no targets and no FTP needed. Conversation effort the whole way.",
+    steps: [{free: 2400, grade: 0, cue: "forty minutes easy. You should be able to talk"}]
+  },
+  {
     id: "rec30", name: "Recovery Spin 30", cat: "recovery",
     desc: "Thirty minutes at 50%. Legs loose, nothing more. If it feels like training, it's too hard.",
     steps: [[300, 0.45, 0.52], [1200, 0.52], [300, 0.52, 0.45]]
@@ -280,6 +295,16 @@ const WORKOUTS = [
       [1200, 0.85],
       [300, 0.95, null, "five minutes, push, then go run"],
       [300, 0.60]
+    ]
+  },
+
+  {
+    id: "openers", name: "Race-Week Openers", cat: "tri",
+    desc: "Twenty-five minutes. Easy build, three one-minute efforts at race power with two easy between, then spin down. Wakes the legs up without tiring them. Tuesday of race week.",
+    steps: [
+      [600, 0.50, 0.70],
+      {reps: 3, steps: [[60, 1.00, null, "one minute at race power"], [120, 0.50]]},
+      [360, 0.55, 0.45]
     ]
   },
 
