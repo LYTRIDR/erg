@@ -341,7 +341,7 @@
 
   // Steps for any non-bike session. prefs: {easyMph}
   function guided(session, prefs) {
-    const easy = (prefs && prefs.easyMph) || 5.5;
+    const easy = (prefs && prefs.easyMph) || 5.0;
     if (session.type === 'run') return runSteps(session.spec, easy, { hips: session.hips });
     if (session.type === 'strength') return strengthSteps(session.week, session.which);
     if (session.type === 'swim') return swimSteps(session.sets);

@@ -10,7 +10,7 @@
 const P = globalThis.PLAN;
 const WEEKS = P.buildWeeks(WK);
 const PLAN_KEY = 'erg.plan.v1';
-const plan = { done: {}, weights: {}, easyMph: 5.5 };
+const plan = { done: {}, weights: {}, easyMph: 5.0 };
 function loadPlan() {
   try {
     const p = JSON.parse(localStorage.getItem(PLAN_KEY) || 'null');
