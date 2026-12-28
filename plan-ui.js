@@ -120,6 +120,17 @@ function outline(steps) {
   }
   return rows.map(r => '<li>' + (r.n > 1 ? r.n + ' × ' : '') + esc(r.text) + '</li>').join('');
 }
+function figStrip(steps) {
+  if (!globalThis.FIG) return '';
+  const seen = [], cells = [];
+  for (const st of steps) {
+    if (st.t !== 'set' && st.head !== 'HOLD') continue;
+    if (!st.fig || seen.includes(st.fig)) continue;
+    seen.push(st.fig);
+    cells.push('<div class="fg-cell">' + FIG.svg(st.fig) + '<b>' + esc(st.title.replace(/, (left|right) side$/, '')) + '</b></div>');
+  }
+  return cells.length ? '<div class="fg-strip">' + cells.join('') + '</div>' : '';
+}
 function viewSession() {
   const s = findSession(ui.planSession);
   if (!s) return viewToday();
@@ -134,7 +145,7 @@ function viewSession() {
     '<div><h1>' + esc(s.title) + '</h1><div class="muted" style="font-size:22px">' + (m ? 'About ' + m + ' min' : '') + (done ? ' · done ' + fmtDay(done.at) : '') + '</div></div>' +
     '<p>' + esc(s.blurb) + '</p>' + gear + speed +
     '<button class="btn big primary" data-act="plan-start">Start</button>' +
-    '<ol class="steps">' + outline(steps) + '</ol>' +
+    figStrip(steps) + '<ol class="steps">' + outline(steps) + '</ol>' +
     (done ? '' : '<button class="btn wide" data-act="plan-mark">I did this already — mark it done</button>') + '</div>';
 }
 
@@ -231,9 +242,11 @@ function viewGuide() {
       '<div class="g-sub" style="font-size:clamp(20px,3.4vh,30px)">' + esc(st.sub || '') + '</div>';
     action = '<button class="btn primary" id="gGo" data-act="g-next">Done</button>';
   }
+  const fig = st.fig && globalThis.FIG ? FIG.svg(st.fig) : '';
+  if (fig) main = '<div class="g-fig">' + fig + '<small class="muted">start → finish, on repeat</small></div><div class="g-txt">' + main + '</div>';
   return '<section class="ride guide" id="guide"><div class="r-top"><span class="name">' + esc(g.session.title) + (g.paused ? ' · PAUSED' : '') + '</span>' +
     '<span class="clock" id="gClock">' + fmtClock(Math.floor(g.elapsed)) + '</span><span class="badge" id="gStep">' + (g.i + 1) + ' / ' + g.steps.length + '</span></div>' +
-    '<div class="g-main">' + main + '</div>' +
+    '<div class="g-main' + (fig ? ' hasfig' : '') + '">' + main + '</div>' +
     '<div class="r-int"><div class="n" style="text-align:left">' + esc(st.group || '') + '</div><div class="n" id="gNext">' + esc(nextUp(g)) + '</div></div>' +
     '<div class="g-bar"><i id="gBar" style="width:' + (g.i / g.steps.length * 100).toFixed(1) + '%"></i></div>' +
     '<div class="r-btns g-btns"><button class="btn" id="gPause" data-act="g-pause">' + (g.paused ? 'Resume' : 'Pause') + '</button>' +

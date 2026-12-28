@@ -21,6 +21,8 @@ follow along.
 - **Strength** days go one set at a time: the move, how to do it, the reps and
   the dumbbell weight. Tap **Set done** and the rest timer runs. After the last
   set of a lift it asks how the weight felt and sets the weight for next time.
+- Every lift, hold, warm-up move and stretch shows a stick figure moving from
+  the start position to the finish and back, next to the written cues.
 - **Swim** days (from week 9) are a checklist of sets to tick off at the pool.
 - Friday is always off. Every fourth week is lighter.
 
@@ -125,7 +127,8 @@ or upload the file to Strava or Garmin Connect.
 Plain files, no build step: `index.html` (markup and styles), `app.js`,
 `views.js`, `plan-ui.js` and `main.js` (the app, in four parts), `core.js` (the maths and
 Bluetooth byte handling), `workouts.js` (the workout list), `plan.js` (the
-24-week plan: every run, lift and swim is data in that file). Tests:
+24-week plan: every run, lift and swim is data in that file), `figures.js`
+(the exercise figures: two or more poses per move, drawn as SVG). Tests:
 
     node --test test/        # unit tests, about a second
     node test/e2e.mjs        # full simulated rides in a headless browser, ~2 minutes

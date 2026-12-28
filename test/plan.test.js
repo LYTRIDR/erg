@@ -103,3 +103,17 @@ test('plan: calendar file has one all-day event per training day', () => {
   assert.ok(text.includes('DTSTART;VALUE=DATE:20261228') && text.includes('DTSTART;VALUE=DATE:20270613'));
   assert.ok(text.split('\r\n').every(l => l.length <= 75));
 });
+
+test('figures: every exercise, hold, warm-up move and hip stretch has a moving figure', () => {
+  const FIG = require('../figures.js');
+  for (const k of Object.keys(P.EX)) assert.ok(FIG.has(k), 'no figure for ' + k);
+  for (const s of all.filter(x => x.type === 'strength' || x.type === 'run')) {
+    for (const st of P.guided(s, {})) {
+      if (st.fig) assert.ok(FIG.has(st.fig), st.fig);
+      if (st.t === 'set' || st.head === 'HOLD' || st.head === 'WARM-UP') assert.ok(st.fig, s.id + ': ' + st.title);
+    }
+  }
+  const svg = FIG.svg('goblet');
+  assert.ok(svg.startsWith('<svg') && svg.includes('<animate') && svg.includes('class="db"'));
+  assert.ok(!/NaN|undefined/.test(Object.keys(FIG.FIGS).map(FIG.svg).join('')));
+});

@@ -48,12 +48,14 @@ check('today shows Strength A with a Start button', /Strength A/.test(await p.te
 check('no text inputs on Today', (await p.locator('input[type=text], input[type=number], textarea').count()) === 0);
 await shot(p, '2-today');
 await p.locator('.pl-card [data-act=plan-open]').first().click();
+check('session page shows a figure for each lift', (await p.locator('.fg-strip svg.fig').count()) === 7);
 check('session page lists the lifts', await scr(p) === 'session' && /Goblet Squat: 2 × 10/.test(await p.textContent('.steps')));
 await shot(p, '3-session');
 await p.getByRole('button', { name: 'Start', exact: true }).click();
 check('guide starts on the warm-up', await scr(p) === 'guide' && /WARM-UP/.test(await p.textContent('.g-head')));
 await p.waitForFunction(() => { const g = window.__erg.ui.g; return g.steps[g.i].t === 'set'; }, null, { timeout: 20000 });
 check('warm-up runs itself and lands on Goblet Squat set 1', /SET 1 OF 2/.test(await p.textContent('.g-head')) && /Goblet Squat/.test(await p.textContent('.g-main')));
+check('the set screen shows a moving figure of the exercise', (await p.locator('.g-fig svg.fig animate').count()) > 4);
 check('starting weight shown', (await p.textContent('#gW')).trim() === '20 lb');
 await shot(p, '4-set');
 await p.locator('[data-act=g-w][data-d="1"]').click();
