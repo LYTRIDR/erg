@@ -244,3 +244,151 @@ test('figures: the ones that exist draw cleanly and move', t => {
   for (const k of used) if (FIG.has(k)) assert.ok(FIG.svg(k).startsWith('<svg') && FIG.svg(k).includes('<animate') && !FIG.svg(k, { pose: 1 }).includes('<animate'), k);
   assert.ok(!/NaN|undefined/.test(Object.keys(FIG.FIGS).map(k => FIG.svg(k)).join('')));
 });
+
+// ---------------------------------------------------------------------------
+// The plan that adapts
+// ---------------------------------------------------------------------------
+const iso = (w, d) => P.isoOf(P.dateOf(w, d));
+const st = o => Object.assign({ done: {}, moves: {}, skipped: {} }, o);
+const find = (weeks, id) => weeks.flatMap(w => w.days.flat()).find(s => s.id === id);
+
+test('adapt: which sessions are hard', () => {
+  const hard = id => P.isHard(find(WEEKS, id), WORKOUTS);
+  assert.deepStrictEqual(['w10-sun-run', 'w10-tue-run', 'w10-sat-bike', 'w10-mon-str'].map(hard), [true, true, true, true]);
+  assert.deepStrictEqual(['w03-tue-run', 'w03-mon-str', 'w10-thu-str', 'w10-sat-core', 'w01-sun-run', 'w02-wed-bike'].map(hard), [false, false, false, false, false, false]);
+});
+
+test('adapt: missed sessions, and never two hard sessions on one day', () => {
+  // Wednesday of week 10: Monday (heavy Strength A) and Tuesday (intervals) were missed
+  const now = iso(10, 2);
+  assert.deepStrictEqual(P.missed(WEEKS, now, st()).map(s => s.id), ['w10-mon-str', 'w10-tue-run']);
+  assert.deepStrictEqual(P.missed(WEEKS, now, st({ done: { 'w10-mon-str': {} }, skipped: { 'w10-tue-run': true } })), []);
+  const strA = find(WEEKS, 'w10-mon-str'), run = find(WEEKS, 'w10-tue-run');
+  // Wednesday's ride that week is 3 x 10 threshold: hard, so a hard session is offered tomorrow (Thursday, Strength B)
+  assert.strictEqual(P.offerDay(WEEKS, strA, now, st(), WORKOUTS), iso(10, 3));
+  // once Strength A has moved to Thursday, Thursday is hard too: nothing free for the run
+  assert.strictEqual(P.offerDay(WEEKS, run, now, st({ moves: { 'w10-mon-str': iso(10, 3) } }), WORKOUTS), null);
+  // an easy session can always be done today
+  assert.strictEqual(P.offerDay(WEEKS, find(WEEKS, 'w10-thu-str'), iso(10, 5), st(), WORKOUTS), iso(10, 5));
+  // Friday is a rest day: hard goes to today
+  assert.strictEqual(P.offerDay(WEEKS, run, iso(10, 4), st(), WORKOUTS), iso(10, 4));
+  // a move is stored beside the plan: the plan itself is untouched, and the session shows on its new day
+  const moved = st({ moves: { 'w10-tue-run': iso(10, 4) } });
+  assert.deepStrictEqual(P.sessionsOn(WEEKS, iso(10, 4), moved).map(s => s.id), ['w10-tue-run']);
+  assert.strictEqual(run.dow, 1);
+  assert.deepStrictEqual(P.missed(WEEKS, iso(10, 5), moved).map(s => s.id), ['w10-mon-str', 'w10-wed-bike', 'w10-thu-str', 'w10-tue-run']);
+});
+
+test('adapt: time away remap for 7, 13, 14 and 30 days, and from week 22 on', () => {
+  assert.strictEqual(P.timeAway(6, 12, 11), null);
+  assert.deepStrictEqual(P.timeAway(7, 12, 11), { days: 7, kind: 'repeat', remap: { 12: 11 }, src: 11 });
+  assert.deepStrictEqual(P.timeAway(13, 12, 10).remap, { 12: 10 });
+  assert.deepStrictEqual(P.timeAway(14, 12, 10), { days: 14, kind: 'back', remap: { 12: 10, 13: 12, 14: 13 }, src: 10 });
+  assert.deepStrictEqual(P.timeAway(30, 12, 7).remap, { 12: 7, 13: 10, 14: 12 });
+  for (const days of [7, 30]) assert.deepStrictEqual(P.timeAway(days, 22, 18), { days, kind: 'note', remap: {}, src: null });
+  assert.deepStrictEqual(P.timeAway(30, 24, 18).remap, {});
+  assert.deepStrictEqual(Object.keys(P.timeAway(30, 21, 16).remap), ['21', '22']);          // never the taper
+  assert.strictEqual(P.timeAway(10, 2, 1).kind, 'note');                                     // nothing earlier to repeat
+});
+
+test('adapt: a remap changes run, bike and strength only, never the calendar, swims or anything upward', () => {
+  const remap = P.timeAway(30, 19, 14).remap, weeks = P.adapt(WEEKS, { remap, workouts: WORKOUTS });
+  const load = s => s.type === 'run' ? runMin(s) : s.type === 'strength' ? P.secondsOf(P.guided(s, {})) : 0;
+  weeks.forEach((w, i) => w.days.forEach((list, d) => {
+    assert.deepStrictEqual(list.map(s => [s.id, s.type]), WEEKS[i].days[d].map(s => [s.id, s.type]));
+    list.forEach((s, k) => {
+      const was = WEEKS[i].days[d][k];
+      if (!remap[w.n] || s.type === 'swim') return assert.strictEqual(s, was);
+      assert.ok(load(s) <= load(was) + 0.01, s.id);
+    });
+  }));
+  const sun = find(weeks, 'w19-sun-run');
+  assert.strictEqual(sun.spec[0].mi, P.LONG[13]);                          // week 14's long run in week 19
+  assert.strictEqual(sun.ref, 13);
+  for (const r of [9, 13, 18]) {                                           // from a light week, nothing gets heavier
+    const out = P.adapt(WEEKS, { remap: { [r]: r - 1 }, workouts: WORKOUTS });
+    out[r - 1].days.flat().filter(s => s.type === 'run' || s.type === 'strength').forEach((s, k) =>
+      assert.ok(load(s) <= load(WEEKS[r - 1].days.flat().filter(x => x.type === 'run' || x.type === 'strength')[k]) + 0.01, s.id));
+  }
+  // the race rehearsal stays as written
+  const late = P.adapt(WEEKS, { remap: { 22: 19 }, workouts: WORKOUTS });
+  assert.strictEqual(find(late, 'w22-sat-bike').workoutId, 'rehearsal');
+});
+
+test('adapt: the pace gate table', () => {
+  const g = (feels, drift, held) => { const r = P.gateDecide({ feels, drift }, held); return [r.step, r.code]; };
+  const cases = [
+    [[['easy', 'right'], 3, false], [true, 'ok']],
+    [[['easy', 'right'], 5, false], [true, 'ok']],
+    [[[], null, false], [true, 'nodata']],
+    [[['hard', 'easy'], 3, false], [false, 'hard']],
+    [[['easy', 'hard'], null, false], [false, 'hard']],
+    [[['hard', 'easy', 'easy'], 3, false], [true, 'ok']],          // only the last two count
+    [[['easy'], 8, false], [false, 'drift']],
+    [[['easy'], 8, true], [false, 'drift']],
+    [[['easy'], 7, false], [false, 'mid']],
+    [[['easy'], 6, false], [false, 'mid']],
+    [[['easy'], 6, true], [true, 'waited']],
+    [[['hard'], 6, true], [false, 'hard']]
+  ];
+  for (const [[feels, drift, held], want] of cases) assert.deepStrictEqual(g(feels, drift, held), want, JSON.stringify([feels, drift, held]));
+});
+
+test('adapt: holds shift later steps, the pace never jumps 0.4, and a hand change clears them', () => {
+  assert.deepStrictEqual(P.STEP_WEEKS, [6, 10, 14, 18]);
+  const run = (week, feel, drift) => ({ day: iso(week, 6), runType: 'long', feel, drift });
+  // two hard long runs before weeks 6 and 7, then fine
+  const runs = [run(5, 'hard', 2), run(6, 'hard', 2), run(7, 'easy', 2), run(7, 'easy', 2)];
+  let g = P.gateAdvance(null, 6, runs);
+  assert.deepStrictEqual([g.released, g.lag, g.log[0].code], [0, 1, 'hard']);
+  assert.strictEqual(P.gateOffset(g, 6, 5), 0.2);
+  g = P.gateAdvance(g, 8, runs);
+  assert.deepStrictEqual([g.released, g.lag, g.log.map(x => x.week + x.code)], [1, 2, ['6hard', '7hard', '8ok']]);
+  assert.strictEqual(P.gateOffset(g, 8, 7), 0);
+  // the next step was due in week 10 and now waits until 12; looking ahead shows that
+  assert.deepStrictEqual([10, 11, 12].map(w => P.gateOffset(g, w, w - 1)), [0.2, 0.2, 0]);
+  // away for the whole plan: one step a week at most
+  const jump = P.gateAdvance(g, 24, []);
+  assert.ok(jump.log.every((x, i) => !i || x.week > jump.log[i - 1].week));
+  for (let w = 2; w <= 24; w++) assert.ok(P.gateSteps(jump, w) - P.gateSteps(jump, w - 1) <= 1, 'week ' + w);
+  // override: holds gone
+  const o = P.gateOverride(P.gateAdvance(null, 6, runs), 6);
+  assert.deepStrictEqual([o.released, o.lag, o.log.length, P.gateOffset(o, 6, 5)], [1, 0, 0, 0]);
+  // same input, same answer
+  assert.deepStrictEqual(P.gateAdvance(null, 12, runs), P.gateAdvance(P.gateAdvance(null, 7, runs), 12, runs));
+});
+
+test('adapt: a held pace lowers every run speed that week, and the reason reads as a sentence', () => {
+  const g = P.gateAdvance(null, 6, [{ day: iso(5, 6), runType: 'long', drift: 8, feel: 'right' }]);
+  const weeks = P.adapt(WEEKS, { gate: g, workouts: WORKOUTS });
+  const speeds = (ws, id) => runSteps(find(ws, id), 5).map(x => x.mph);
+  assert.deepStrictEqual(speeds(weeks, 'w06-tue-run'), speeds(WEEKS, 'w06-tue-run').map(v => Math.round((v - 0.2) * 10) / 10));
+  assert.strictEqual(P.gateText(g.log[0], P.easyPace(g, 6, 5, 5)), 'Easy pace stays at 5.0 this week: your last long run’s heart rate drifted 8%.');
+  assert.strictEqual(P.easyPace(g, 6, 5, 5.3), 5.3);
+});
+
+test('plan: sighting drills, T1 steps and the open-water checklist', () => {
+  for (const w of WEEKS) for (const s of w.days.flat().filter(x => x.type === 'swim')) {
+    assert.strictEqual(s.sets.some(x => /sighting/.test(x[2])), s.dow === 0 && w.n >= 19, s.id);
+    assert.strictEqual(P.guided(s, {}).some(x => x.title === 'T1 walk-through'), s.dow === 3 && w.n >= 22, s.id);
+    assert.strictEqual(!!s.openWater, s.dow === 3 && w.n >= 21 && w.n <= 23, s.id);
+  }
+  const id = 'w22-thu-swim', open = find(P.adapt(WEEKS, { openWater: { [id]: true } }), id);
+  const text = P.guided(open, {}).map(x => x.title + ' ' + x.sub).join(' | ');
+  for (const re of [/Never alone/, /Bright cap/, /under 70 F/, /3 deep-water starts/i, /Swim 19 minutes/, /every 6 to 8 strokes/i, /below 60 F/, /T1/]) assert.match(text, re);
+});
+
+test('plan: brick practice points from week 19, and the race rehearsal with its race-speed brick', () => {
+  const brick = w => find(WEEKS, 'w' + w + '-sat-trun');
+  assert.match(brick(19).blurb, /elastic laces/);
+  assert.match(brick(20).blurb, /race belt/);
+  assert.match(brick(22).blurb, /short quick steps for the first minute/);
+  assert.ok(!/Practise/.test(brick(18).blurb));
+  const ride = find(WEEKS, 'w22-sat-bike');
+  assert.strictEqual(ymd(ride), '2027-05-29');
+  assert.strictEqual(ride.workoutId, 'rehearsal');
+  const steps = runSteps(brick(22), 5);
+  assert.deepStrictEqual(steps.map(x => [x.dur, x.mph]), [[600, P.steadyBase(21)], [600, 6.3]]);
+  assert.strictEqual(P.steadyBase(21), 6.3);
+  assert.strictEqual(P.steadyMph(null, 22, 5), 6.3);
+});
