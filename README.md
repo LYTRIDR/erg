@@ -76,7 +76,7 @@ about 1.5 times the sprint distances: a 750 swim, a 37.5 km ride and a 7.5 km
 - **Swim** days are a checklist of sets to tick off at the pool.
 
 A finished session gets a tick. Sessions you missed earlier in the week are
-listed under today's. The arrows by the week title let you look ahead. **Add
+listed under today's (see **Missed sessions**). The arrows by the week title let you look ahead. **Add
 the whole plan to my calendar** makes a calendar file with one all-day entry
 per training day.
 
@@ -85,6 +85,101 @@ the rides. Clearing Bluefy's website data clears them.
 
 Adding `?date=2027-03-01` to the address shows the app as it will look on that
 day.
+
+## What the app adjusts, and how to overrule it
+
+One rule runs through all of it: by itself the app only holds or eases. The
+one exception is the plan's own 0.2 mph pace step, which it releases when the
+check below passes. Anything else that adds load takes a tap.
+
+### How did it feel?
+After a saved run (a minute or more) or a finished ride, tap **Easy**, **About
+right** or **Hard**, or skip it. It is stored with that run or ride. Only run
+ratings change anything (the pace step below).
+
+### Easy heart-rate ceiling
+**Settings** has a ceiling in beats per minute. The starting value is 77% of the
+highest heart rate in any saved Ramp Test or 20-Minute Test, marked **est.**
+With no such test it is off and says why. Stay above it for 2 minutes without a
+break on an easy or long run ("Slow the belt by 0.2.") or an Endurance or
+Recovery ride ("Ease 5 percent.") and the app says so, at most once every 5
+minutes. On rides it also takes 5% off the targets. It never speaks during
+interval or brick runs. Overrule: change the number, turn it off, or tap +5%.
+With ERG off it only speaks.
+
+### Drift and efficiency
+- **Drift** is your heart rate creeping up while the speed stays the same. It
+  needs 20 minutes at one speed with heart rate. The first 5 minutes are left
+  out, and the average of the second half is compared with the first. On
+  Endurance rides the same sum uses watts per heartbeat, over 20 minutes at one
+  target.
+- **Efficiency** is metres per heartbeat on easy and long runs (belt speed if
+  the treadmill is connected, else the target), and watts per heartbeat on
+  Endurance rides. Higher is better.
+
+### The easy pace step
+The plan adds 0.2 mph to easy running in weeks 6, 10, 14 and 18, and faster
+pieces move with it. When a step is due, the app looks at runs saved before that
+Monday:
+
+| What it finds | Result |
+| --- | --- |
+| Either of the last two runs rated Hard | Wait a week |
+| Last long run's drift over 7% | Wait a week |
+| Drift 5% or less, or no heart-rate data | Step up |
+| Drift between 5 and 7% | Wait once, then step |
+
+A held step is checked again each week, and later steps move back by the same
+number of weeks. There is never more than one step in a week. Monday's Today
+screen and the weekly review say what was decided and why. Overrule: the **Your
+easy speed** buttons on any run page. They move this week's pace by exactly what
+you tap and clear the hold.
+
+### Missed sessions
+**Missed this week** lists past sessions from this week with **Do today** and
+**Skip**. It will not put two hard sessions on one day: if today has one it
+offers tomorrow, and if that is taken too, only Skip. Hard means interval or
+steady runs, the long run, hard rides, the Saturday long ride and heavy
+Strength A. Moving a session does not change the plan itself.
+
+### Time away
+If nothing has been completed for 7 days, one sheet appears when you open the
+app. **Ease back in**: after 7 to 13 days this week repeats the week you last
+trained. After 14 or more it goes back at least two weeks, then closes the gap
+over the next two. Only runs, rides and strength change, and a session is only
+swapped for one that is no harder. Dates, swims, the taper, race week and the
+race rehearsal stay. **Carry on as planned** changes nothing. From week 22 there
+is no sheet, just a line telling you to keep it easy.
+
+### Weekly review
+**This week** (on Today) shows planned against done, your FTP changes, easy
+pace and why, efficiency trends, drift on the last three long runs, strength
+weights that moved, T2 times and next week's focus. Sundays and Mondays also
+show it as a card. The arrows go back to earlier weeks.
+
+### T2 practice (bike to run)
+On a day with a brick run, a stopwatch starts when the ride ends. Tap **I'm
+running** to stop it and open the run. With a treadmill connected it also stops
+when the belt passes 3.0 mph. Over 30 minutes is not recorded. The Saturday
+brick notes add one practice point in weeks 19, 20, 22 and 23, and Thursday
+swims in weeks 22 to 24 end with a T1 (swim to bike) walk-through.
+
+### Race plan
+Opens in week 20. Bike: 88 to 92% of your FTP, with a 25 km time for a flat road
+and no wind at 90%. Run: the speed of the plan's latest steady run, first half
+mile 0.2 under, with a 5 km time. Swim: your saved 750 yard time scaled to 500
+m (save it on that swim's finish screen, week 22). Transitions: your best T2. A
+finish estimate appears when all four exist; it leaves out T1. Every time is an
+estimate. Saturday May 29 is the **Race rehearsal ride** (3 × 15 min at 90%, 90
+minutes in all) and a 20 minute brick, the first 10 at race speed.
+
+### Open water, and ERG off
+From week 19, Monday swims add a sighting drill. In weeks 21 to 23 the Thursday
+swim has a **Pool / Open water** switch with a safety checklist: never alone,
+and not below 60 F. On the ride screen, **ERG On / Off** (not in the Ramp Test)
+switches the trainer to a 1% road so you hold the target with your gears. The
+side buttons change the grade, and automatic easing stops. Every ride starts
+with ERG on.
 
 ## Treadmill (optional)
 
@@ -150,6 +245,7 @@ under **Settings**.
   average. It turns the zone colour when you are within 5% of target.
 - **Pause / Resume**: stops the clock and drops the trainer to an easy load.
 - **Skip**: jumps to the next block. (**I'm done** during the Ramp Test.)
+- **ERG On / Off**: see "Open water, and ERG off" above.
 - **-5% / +5%**: makes the whole workout easier or harder. The badge at the top
   shows the percentage. In a free-ride block these buttons change the grade
   instead.
@@ -188,7 +284,7 @@ or upload the file to Strava or Garmin Connect.
 ## For tinkerers
 
 Plain files, no build step: `index.html` (markup and styles), `app.js`,
-`views.js`, `plan-ui.js` and `main.js` (the app, in four parts), `core.js` (the maths and
+`views.js`, `plan-ui.js`, `coach-ui.js` and `main.js` (the app, in five parts), `core.js` (the maths and
 Bluetooth byte handling), `workouts.js` (the workout list), `plan.js` (the
 plan: every run, lift and swim is data in that file), `figures.js`
 (the exercise figures: a jointed body with two or more poses per move, drawn
