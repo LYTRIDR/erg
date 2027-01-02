@@ -18,6 +18,8 @@
     HR_MEAS:      '00002a37-0000-1000-8000-00805f9b34fb',
     CPS:          '00001818-0000-1000-8000-00805f9b34fb', // optional fallback
     CP_MEAS:      '00002a63-0000-1000-8000-00805f9b34fb',
+    TREADMILL_DATA: '00002acd-0000-1000-8000-00805f9b34fb', // notify
+    SPEED_RANGE:  '00002ad4-0000-1000-8000-00805f9b34fb', // read (optional)
     BATTERY:      '0000180f-0000-1000-8000-00805f9b34fb',
     DEV_INFO:     '0000180a-0000-1000-8000-00805f9b34fb'
   };
@@ -96,6 +98,53 @@
     return { opcode: b(0), requestOpcode: b(1), result, ok: result === CP_RESULT.SUCCESS };
   }
 
+  // FTMS Treadmill Data (0x2ACD). Same scheme as the bike: flags u16, fields in order, bit 0 inverted.
+  const u16 = (d, o) => d.getUint16(o, true), i16 = (d, o) => d.getInt16(o, true);
+  const u24 = (d, o) => d.getUint16(o, true) + d.getUint8(o + 2) * 65536;
+  // [flag bit, size, [[key, offset, read]]]
+  const TREADMILL_FIELDS = [
+    [0, 2, [['speedKph', 0, (d, o) => u16(d, o) / 100]]],
+    [1, 2, [['avgSpeedKph', 0, (d, o) => u16(d, o) / 100]]],
+    [2, 3, [['distanceM', 0, u24]]],
+    [3, 4, [['inclinePct', 0, (d, o) => i16(d, o) / 10], ['rampAngle', 2, (d, o) => i16(d, o) / 10]]],
+    [4, 4, [['elevGain', 0, (d, o) => ({ positive: u16(d, o) / 10, negative: u16(d, o + 2) / 10 })]]],
+    [5, 1, [['pace', 0, (d, o) => d.getUint8(o)]]],
+    [6, 1, [['avgPace', 0, (d, o) => d.getUint8(o)]]],
+    [7, 5, [['energy', 0, (d, o) => ({ total: u16(d, o), perHour: u16(d, o + 2), perMin: d.getUint8(o + 4) })]]],
+    [8, 1, [['hr', 0, (d, o) => d.getUint8(o)]]],
+    [9, 1, [['met', 0, (d, o) => d.getUint8(o) / 10]]],
+    [10, 2, [['elapsed', 0, u16]]],
+    [11, 2, [['remaining', 0, u16]]],
+    [12, 4, [['force', 0, i16], ['power', 2, i16]]]
+  ];
+  function parseTreadmillData(data) {
+    const dv = asView(data), out = {};
+    for (const f of TREADMILL_FIELDS) for (const p of f[2]) out[p[0]] = undefined;
+    if (dv.byteLength < 2) return out;
+    const flags = dv.getUint16(0, true);
+    let o = 2;
+    for (const [bit, size, parts] of TREADMILL_FIELDS) {
+      const set = (flags >> bit) & 1;
+      if (bit === 0 ? set : !set) continue;
+      if (o + size > dv.byteLength) break;            // truncated packet: keep what we have
+      for (const [key, at, read] of parts) out[key] = read(dv, o + at);
+      o += size;
+    }
+    return out;
+  }
+
+  // FTMS Feature (0x2ACC): bytes 4-7 are the Target Setting Features.
+  function parseFtmsFeature(data) {
+    const dv = asView(data);
+    if (dv.byteLength < 8) return { speedTarget: false, inclineTarget: false, raw: 0 };
+    const raw = dv.getUint32(4, true);
+    return { speedTarget: !!(raw & 1), inclineTarget: !!(raw & 2), raw };
+  }
+
+  const KPH_PER_MPH = 1.609344;
+  const mphToKph = v => v * KPH_PER_MPH;
+  const kphToMph = v => v / KPH_PER_MPH;
+
   // ---------------------------------------------------------------------------
   // Encoders (FTMS control point commands). All return Uint8Array.
   // ---------------------------------------------------------------------------
@@ -114,6 +163,14 @@
     const w = clamp(Math.round(num(watts, 0)), 0, 2000);
     return Uint8Array.of(0x05, w & 0xff, (w >> 8) & 0xff);
   }
+
+  // 0x02 Set Target Speed: uint16 in 0.01 km/h, clamped 0.8..19.3 km/h (0.5..12 mph).
+  function encSetTargetSpeed(kph) {
+    const v = Math.round(clamp(num(kph, 0.8), 0.8, 19.3) * 100);
+    return Uint8Array.of(0x02, v & 0xff, (v >> 8) & 0xff);
+  }
+  // 0x03 Set Target Inclination: int16 in 0.1 %, clamped 0..15. (Encoder only: the app never sends it.)
+  function encSetTargetIncline(pct) { return Uint8Array.of(0x03, ...s16(clamp(num(pct, 0), 0, 15) * 10)); }
 
   // 0x11 Set Indoor Bike Simulation: wind s16 (0.001 m/s), grade s16 (0.01 %),
   // crr u8 (0.0001), cw u8 (0.01 kg/m). Grade 1.5 % -> 150 -> 0x96 0x00.
@@ -512,22 +569,28 @@
     const startMs = toMs(ride.startedAt);
     const start = isoZ(startMs);
     const total = Math.round(isNum(ride.duration) ? ride.duration : samples.length);
+    const isRun = ride.sport === 'run';
+    const meters = isRun ? samples.reduce((a, s) => Math.max(a, num(s.dist, 0)), 0) : 0;
     const out = [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"',
       '  xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">',
-      '  <Activities><Activity Sport="Biking">',
+      '  <Activities><Activity Sport="' + (isRun ? 'Running' : 'Biking') + '">',
       '    <Id>' + start + '</Id>',
       '    <Lap StartTime="' + start + '">',
-      '      <TotalTimeSeconds>' + total + '</TotalTimeSeconds><DistanceMeters>0</DistanceMeters>',
+      '      <TotalTimeSeconds>' + total + '</TotalTimeSeconds><DistanceMeters>' + Math.round(meters) + '</DistanceMeters>',
       '      <Calories>0</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>',
       '      <Track>'
     ];
     samples.forEach((s, i) => {
       let tp = '        <Trackpoint><Time>' + isoZ(startMs + num(s.t, i) * 1000) + '</Time>';
+      if (isRun && isNum(s.dist)) tp += '<DistanceMeters>' + s.dist.toFixed(1) + '</DistanceMeters>';
       if (isNum(s.hr) && s.hr > 0) tp += '<HeartRateBpm><Value>' + Math.round(s.hr) + '</Value></HeartRateBpm>';
       if (isNum(s.cadence)) tp += '<Cadence>' + clamp(Math.round(s.cadence), 0, 254) + '</Cadence>';
-      tp += '<Extensions><ns3:TPX><ns3:Watts>' + Math.max(0, Math.round(val(s.power))) + '</ns3:Watts></ns3:TPX></Extensions></Trackpoint>';
+      if (isRun) {                                      // actual belt speed when known, else the target (m/s)
+        const mph = isNum(s.mph) ? s.mph : num(s.target, 0);
+        tp += '<Extensions><ns3:TPX><ns3:Speed>' + (mphToKph(mph) / 3.6).toFixed(2) + '</ns3:Speed></ns3:TPX></Extensions></Trackpoint>';
+      } else tp += '<Extensions><ns3:TPX><ns3:Watts>' + Math.max(0, Math.round(val(s.power))) + '</ns3:Watts></ns3:TPX></Extensions></Trackpoint>';
       out.push(tp);
     });
     out.push(
@@ -549,6 +612,7 @@
   // ---------------------------------------------------------------------------
   const ERGCore = {
     UUIDS, CP_RESULT, ZONES,
+    parseTreadmillData, parseFtmsFeature, mphToKph, kphToMph, encSetTargetSpeed, encSetTargetIncline,
     parseIndoorBikeData, parseHeartRate, parseCyclingPower, parseControlPointResponse,
     encRequestControl, encReset, encStart, encStop, encSetTargetPower, encSetSim,
     zoneOf, flattenWorkout, segmentAt, targetAt, twentyMinuteEffort, describeWorkout, suggestWorkoutId,

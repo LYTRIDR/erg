@@ -530,4 +530,52 @@ test('suggestWorkoutId', () => {
   for (const id of ['rec30', 'ss3x12', 'end60', 'thr3x10', 'vo2_4x4']) assert.ok(byId(id), id + ' exists');
 });
 
+// ---------------------------------------------------------------------------
+// Treadmill (FTMS 0x2ACD / 0x2ACC / control point)
+test('treadmill data: speed, distance and incline', () => {
+  const d = C.parseTreadmillData(dv([0x0c, 0x00, ...le16(966), 0xd2, 0x04, 0x00, ...le16(15), ...le16(9)]));
+  assert.equal(d.speedKph, 9.66);
+  assert.equal(d.distanceM, 1234);
+  assert.equal(d.inclinePct, 1.5);
+  assert.equal(d.rampAngle, 0.9);
+});
+test('treadmill data: a truncated packet keeps what was parsed', () => {
+  const d = C.parseTreadmillData(dv([0x0c, 0x00, ...le16(966), 0xd2, 0x04]));
+  assert.equal(d.speedKph, 9.66);
+  assert.equal(d.distanceM, undefined);
+  assert.equal(d.inclinePct, undefined);
+  assert.equal(C.parseTreadmillData(dv([0x00])).speedKph, undefined);
+});
+test('treadmill data: bit 0 set means no instantaneous speed', () => {
+  const d = C.parseTreadmillData(dv([0x05, 0x01, 0x10, 0x27, 0x00, 142]));
+  assert.equal(d.speedKph, undefined);
+  assert.equal(d.distanceM, 10000);
+  assert.equal(d.hr, 142);
+});
+test('treadmill data: every field in order', () => {
+  const d = C.parseTreadmillData(dv([0xfe, 0x1f, ...le16(1000), ...le16(900), 1, 0, 0, ...le16(10), ...le16(0), ...le16(5), ...le16(3), 60, 61,
+    ...le16(100), ...le16(600), 10, 150, 85, ...le16(300), ...le16(60), ...le16(-5 & 0xffff), ...le16(210)]));
+  assert.deepEqual([d.avgSpeedKph, d.pace, d.avgPace, d.energy.total, d.hr, d.met, d.elapsed, d.remaining, d.force, d.power], [9, 60, 61, 100, 150, 8.5, 300, 60, -5, 210]);
+});
+test('FTMS feature: target setting bits, and short data means no', () => {
+  assert.deepEqual(C.parseFtmsFeature(dv([0, 0, 0, 0, 3, 0, 0, 0])), { speedTarget: true, inclineTarget: true, raw: 3 });
+  assert.equal(C.parseFtmsFeature(dv([0, 0, 0, 0, 2, 0, 0, 0])).speedTarget, false);
+  assert.deepEqual(C.parseFtmsFeature(dv([1, 0, 0, 0, 3])), { speedTarget: false, inclineTarget: false, raw: 0 });
+});
+test('treadmill encoders: speed and incline, clamped', () => {
+  assert.equal(C.mphToKph(6).toFixed(2), '9.66');
+  assert.ok(Math.abs(C.kphToMph(C.mphToKph(6.6)) - 6.6) < 1e-9);
+  assert.deepEqual(arr(C.encSetTargetSpeed(C.mphToKph(6))), [0x02, 0xc6, 0x03]);
+  assert.deepEqual(arr(C.encSetTargetSpeed(0)), [0x02, 80, 0]);
+  assert.deepEqual(arr(C.encSetTargetSpeed(99)), [0x02, ...le16(1930)]);
+  assert.deepEqual(arr(C.encSetTargetIncline(1.5)), [0x03, 15, 0]);
+  assert.deepEqual(arr(C.encSetTargetIncline(99)), [0x03, 150, 0]);
+  assert.deepEqual(arr(C.encSetTargetIncline(-3)), [0x03, 0, 0]);
+});
+test('TCX for a run: Sport Running with distance per trackpoint, no watts', () => {
+  const x = C.toTCX({ sport: 'run', name: 'Run', startedAt: 0, samples: [{ t: 0, target: 6, mph: 6, hr: 140, dist: 2.7 }, { t: 1, target: 6, mph: null, hr: null, dist: 5.4 }] });
+  assert.ok(x.includes('Sport="Running"') && x.includes('<DistanceMeters>2.7</DistanceMeters>') && x.includes('<DistanceMeters>5</DistanceMeters>'));
+  assert.ok(x.includes('<ns3:Speed>2.68</ns3:Speed>') && !x.includes('Watts'));
+});
+
 require('./plan.test.js');

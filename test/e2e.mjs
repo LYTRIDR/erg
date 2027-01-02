@@ -35,9 +35,10 @@ const server = http.createServer((req, res) => {
 // and records every operation, write and UUID the app uses.
 function fakeBluetooth() {
   const U = { FTMS: '00001826-0000-1000-8000-00805f9b34fb', BIKE: '00002ad2-0000-1000-8000-00805f9b34fb', CP: '00002ad9-0000-1000-8000-00805f9b34fb',
-              HRS: '0000180d-0000-1000-8000-00805f9b34fb', HRM: '00002a37-0000-1000-8000-00805f9b34fb' };
+              HRS: '0000180d-0000-1000-8000-00805f9b34fb', HRM: '00002a37-0000-1000-8000-00805f9b34fb',
+              TM: '00002acd-0000-1000-8000-00805f9b34fb', FEAT: '00002acc-0000-1000-8000-00805f9b34fb' };
   const bt = window.__bt = { ops: [], inflight: 0, overlaps: 0, badUuids: [], written: [], usedWriteValue: 0, requests: [], connects: 0,
-    opDelay: 0, writeDelay: 0, connectFails: 0, cpResult: 0x01, cpSilent: false, noWriteWithResponse: false };
+    opDelay: 0, writeDelay: 0, next: null, tmWritten: [], tmSpeedTarget: true, connectFails: 0, cpResult: 0x01, cpSilent: false, noWriteWithResponse: false };
   const hex = v => Array.from(new Uint8Array(v.buffer ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : v)).map(b => b.toString(16).padStart(2, '0')).join('');
   const checkUuid = u => { if (typeof u !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(u)) bt.badUuids.push(String(u)); };
   async function op(name, delay, fn) {
@@ -46,13 +47,13 @@ function fakeBluetooth() {
     try { if (delay) await new Promise(r => setTimeout(r, delay)); else { await Promise.resolve(); await Promise.resolve(); } return await fn(); }
     finally { bt.inflight--; }
   }
-  const mkChar = (uuid, onWrite) => {
+  const mkChar = (uuid, onWrite, log) => {
     const c = new EventTarget();
     Object.assign(c, { uuid, value: null,
       async startNotifications() { return op('notify ' + uuid, bt.opDelay, () => c); },
       notify(bytes) { c.value = new DataView(Uint8Array.from(bytes).buffer); c.dispatchEvent(new Event('characteristicvaluechanged')); } });
     if (onWrite) {
-      const write = async v => op('write ' + hex(v), bt.writeDelay, () => { bt.written.push(hex(v)); onWrite(v); });
+      const write = async v => op('write ' + hex(v), bt.writeDelay, () => { (log || bt.written).push(hex(v)); onWrite(v); });
       if (!bt.noWriteWithResponse) c.writeValueWithResponse = write;
       c.writeValue = async v => { bt.usedWriteValue++; return write(v); };
     }
@@ -70,8 +71,13 @@ function fakeBluetooth() {
     let chars;
     gatt.getPrimaryService = async uuid => { checkUuid(uuid); return op('service ' + uuid, bt.opDelay, () => {
       needConn();
-      if (uuid !== (kind === 'trainer' ? U.FTMS : U.HRS)) throw new DOMException('Service not found.', 'NotFoundError');
-      if (kind === 'trainer') {
+      if (uuid !== (kind === 'hr' ? U.HRS : U.FTMS)) throw new DOMException('Service not found.', 'NotFoundError');
+      if (kind === 'treadmill') {
+        const cp = mkChar(U.CP, v => { const o = new Uint8Array(v.buffer ? v.buffer : v)[0]; if (!bt.cpSilent) setTimeout(() => cp.notify([0x80, o, bt.cpResult]), 0); }, bt.tmWritten);
+        const data = mkChar(U.TM), feat = mkChar(U.FEAT);
+        feat.readValue = async () => op('read feature', 0, () => new DataView(Uint8Array.from([0, 0, 0, 0, bt.tmSpeedTarget ? 3 : 0, 0, 0, 0]).buffer));
+        chars = { [U.TM]: data, [U.FEAT]: feat, [U.CP]: cp }; bt.tm = data;
+      } else if (kind === 'trainer') {
         const cp = mkChar(U.CP, v => { const o = new Uint8Array(v.buffer ? v.buffer : v)[0]; if (!bt.cpSilent) setTimeout(() => cp.notify([0x80, o, o === 0 ? bt.cpResult : 0x01]), 0); });
         const bike = mkChar(U.BIKE); chars = { [U.BIKE]: bike, [U.CP]: cp }; bt.bike = bike; bt.cp = cp;
       } else { const hr = mkChar(U.HRM); chars = { [U.HRM]: hr }; bt.hr = hr; }
@@ -85,7 +91,8 @@ function fakeBluetooth() {
   navigator.bluetooth = { async requestDevice(o) {
     bt.requests.push(JSON.parse(JSON.stringify(o)));
     const hr = !!(o.filters && o.filters[0] && o.filters[0].services && o.filters[0].services[0] === U.HRS);
-    return makeDevice(hr ? 'HR Strap 9' : 'KICKR CORE 1234', hr ? 'hr' : 'trainer');
+    const kind = hr ? 'hr' : bt.next || 'trainer';
+    return makeDevice(kind === 'hr' ? 'HR Strap 9' : kind === 'treadmill' ? 'SPIRIT XT385' : 'KICKR CORE 1234', kind);
   } };
 }
 
@@ -472,6 +479,88 @@ async function main() {
     await p.run(3200);
     check('BLE: no reply to the control request after 3 s: carry on and say so', /did not answer/.test(await p.textContent('#toast')) && /Connected to/.test(await p.textContent('#status')),
       await p.textContent('#toast'));
+    await p.context().close();
+  }
+
+  // ---- treadmill: the safety rules, against the fake Web Bluetooth ----
+  async function runPage(controlOn) {
+    const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
+    await ctx.addInitScript(fakeBluetooth);
+    const p = await ctx.newPage();
+    watch(p);
+    await p.clock.install();
+    await p.goto(base + '/index.html?speed=60&home=1&date=2027-01-19');
+    p.run = ms => p.clock.runFor(ms);
+    p.bt = (fn, arg) => p.evaluate(fn, arg);
+    await p.bt(() => { window.__bt.next = 'treadmill'; });
+    await p.getByRole('button', { name: 'Connect', exact: true }).click();
+    await p.getByRole('button', { name: 'Connect Treadmill (optional)' }).click();
+    await p.run(100);
+    // 8.05 km/h (5.0 mph), total distance climbing, every 40 ms
+    await p.bt(() => { let m = 0; setInterval(() => { m += 3; window.__bt.tm.notify([0x04, 0x00, 0x25, 0x03, m & 255, (m >> 8) & 255, 0]); }, 40); });
+    p.start = async () => {
+      if (controlOn) await p.locator('[data-act=toggle][data-k=tmControl]').click();
+      await p.getByRole('button', { name: 'Continue' }).click();
+      await p.locator('.pl-card [data-act=plan-open]').first().click();
+      await p.getByRole('button', { name: 'Start', exact: true }).click();
+    };
+    return p;
+  }
+  {   // setting off: a whole run writes nothing at all
+    const p = await runPage(false);
+    check('TM: connected, plain line shown', (await p.textContent('#status')) === 'Treadmill connected. It reports speed and distance. It says it accepts speed changes from an app.');
+    check('TM: filter is FTMS only', same(await p.bt(() => window.__bt.requests[0]), { filters: [{ services: [U.FTMS] }] }));
+    await p.start();
+    await p.run(1000);
+    check('TM: belt and real distance shown', /Belt 5\.0 mph/.test(await p.textContent('#gBeltLine')) && !/est\./.test(await p.textContent('#gBeltLine')));
+    await p.locator('#gPause').click(); await p.run(1000); await p.locator('#gPause').click();
+    await p.run(35000);
+    const r = await p.bt(() => ({ screen: window.__erg.state.screen, w: window.__bt.tmWritten, ops: window.__bt.ops, o: window.__bt.overlaps }));
+    check('TM: setting off, whole run session = zero writes', r.screen === 'gdone' && r.w.length === 0 && !r.ops.some(o => o.startsWith('write') || o === 'notify ' + U.CONTROL_PT) && r.o === 0, JSON.stringify(r));
+    await p.context().close();
+  }
+  {   // setting on: writes only on the tap, never Start/Resume
+    const p = await runPage(true);
+    await p.start();
+    await p.run(2000);
+    check('TM: setting on, still no write before the tap', (await p.bt(() => window.__bt.tmWritten.length)) === 0);
+    await p.locator('#gSet').click();
+    await p.run(200);
+    check('TM: tap sends Request Control then Set Target Speed 5.0 mph', same(await p.bt(() => window.__bt.tmWritten), ['00', '022503']), JSON.stringify(await p.bt(() => window.__bt.tmWritten)));
+    await p.run(9000);                                   // later blocks: nothing by itself, no keepalive
+    check('TM: no write on block changes by itself', (await p.bt(() => window.__bt.tmWritten.length)) === 2);
+    await p.locator('#gSet').click();
+    await p.run(200);
+    const w = await p.bt(() => window.__bt.tmWritten.slice());
+    check('TM: next tap sends only the speed', w.length === 3 && w[2].startsWith('02'), w.join());
+    await p.locator('#gPause').click(); await p.run(500);
+    await p.locator('#gEnd').click(); await p.locator('#gEnd').click(); await p.run(500);
+    const end = await p.bt(() => window.__bt.tmWritten);
+    check('TM: pause and end send nothing; 0x07 and incline never written', end.length === 3 && !end.some(x => x.startsWith('07') || x.startsWith('03') || x.startsWith('08')), end.join());
+    await p.context().close();
+  }
+  for (const [label, tweak] of [['refused', () => { window.__bt.cpResult = 0x05; }], ['timed out', () => { window.__bt.cpSilent = true; }]]) {
+    const p = await runPage(true);
+    await p.bt(tweak);
+    await p.start();
+    await p.locator('#gSet').click();
+    await p.run(3500);
+    check('TM: ' + label + ' write says so and turns the setting off', (await p.textContent('#toast')).includes('The treadmill did not accept that. Set the speed on its console.') &&
+      (await p.bt(() => window.__erg.state.settings.tmControl)) === false && (await p.locator('#gSet').count()) === 0 && same(await p.bt(() => window.__bt.tmWritten), ['00']));
+    await p.context().close();
+  }
+  {   // wrong device picked, both ways round
+    const p = await blePage();
+    await p.bt(() => { window.__bt.next = 'treadmill'; });
+    await p.getByRole('button', { name: 'Connect Trainer' }).click();
+    await p.run(100);
+    check('TM: treadmill picked as trainer is refused, nothing written', /That looks like the treadmill, not the bike trainer/.test(await p.textContent('#status')) &&
+      (await p.bt(() => window.__bt.written.length + window.__bt.tmWritten.length)) === 0);
+    await p.bt(() => { window.__bt.next = 'trainer'; });
+    await p.getByRole('button', { name: 'Connect Treadmill (optional)' }).click();
+    await p.run(100);
+    check('TM: trainer picked as treadmill is refused', (await p.textContent('#status')) === 'That looks like the bike trainer, not the treadmill. Pick the treadmill in the list.' &&
+      await p.bt(() => window.__erg.state.treadmill === null && window.__bt.written.length === 0));
     await p.context().close();
   }
 

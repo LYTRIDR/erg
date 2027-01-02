@@ -41,8 +41,8 @@ const state = {
   screen: 'connect',               // set to HOME at start-up outside the test harness
   ftp: null,                       // watts, or null when not set
   ftpSource: null,                 // {kind:'ramp'|'20min'|'manual'|'auto', date}
-  settings: { voice: true, beeps: true, autoEase: true, keepAwake: true },
-  trainer: null, hrm: null,
+  settings: { voice: true, beeps: true, autoEase: true, keepAwake: true, tmControl: false },
+  trainer: null, hrm: null, treadmill: null,
   ride: null,                      // see beginRide()
   live: { power: null, cadence: null, hr: null, lastDataAt: 0, hrAt: 0, recent: [] },
   summary: null,                   // what the Summary screen is showing
@@ -85,8 +85,9 @@ function ftpLine() {
 // Ride storage: IndexedDB (summary in 'rides', 1 Hz samples in 'samples'),
 // falling back to localStorage if IndexedDB throws.
 // ---------------------------------------------------------------------------
-const packSamples = ss => ss.map(s => [s.t, s.target, s.power, s.cadence, s.hr]);
-const unpackSamples = a => a.map(x => ({ t: x[0], target: x[1], power: x[2], cadence: x[3], hr: x[4] }));
+// Ride samples are 5 long. Run samples add actual belt mph and distance in metres (7 long).
+const packSamples = ss => ss.map(s => (s.dist === undefined ? [s.t, s.target, s.power, s.cadence, s.hr] : [s.t, s.target, null, null, s.hr, s.mph, s.dist]));
+const unpackSamples = a => a.map(x => (x.length > 5 ? { t: x[0], target: x[1], hr: x[4], mph: x[5], dist: x[6] } : { t: x[0], target: x[1], power: x[2], cadence: x[3], hr: x[4] }));
 
 const RideStore = (() => {
   const LS_LIST = 'erg.rides', LS_S = 'erg.s.';
@@ -296,6 +297,11 @@ class BleTrainer extends BleDevice {
     try { svc = await this.server.getPrimaryService(UUIDS.FTMS); } catch (e) { svc = null; }
     if (svc) {
       try { bike = await svc.getCharacteristic(UUIDS.INDOOR_BIKE); } catch (e) { bike = null; }
+      if (!bike) {                                        // a treadmill was picked: stop before anything is written to it
+        let belt = null;
+        try { belt = await svc.getCharacteristic(UUIDS.TREADMILL_DATA); } catch (e) { belt = null; }
+        if (belt) throw plainError('That looks like the treadmill, not the bike trainer. Pick the trainer in the list.');
+      }
       try { cp = await svc.getCharacteristic(UUIDS.CONTROL_PT); } catch (e) { cp = null; }
     }
     this.cp = cp; this.bike = bike;
@@ -392,6 +398,111 @@ class BleHeartRate extends BleDevice {
   }
 }
 
+// A message meant to be shown to the person exactly as written.
+const plainError = text => Object.assign(new Error(text), { plain: true });
+const TM_REFUSED = 'The treadmill did not accept that. Set the speed on its console.';
+
+// Bluetooth FTMS treadmill. It only listens, unless the person has turned on "Let the app set
+// treadmill speed" AND taps a "Set N mph" button: then, and only then, one Request Control (once per
+// connection) and one Set Target Speed. Never Start/Resume, never incline, no keepalive.
+class BleTreadmill extends BleDevice {
+  constructor() {
+    super('Treadmill');
+    this.who = 'treadmill';
+    this.cp = null; this.canSetSpeed = false;
+    this._controlled = false; this._listening = false; this._waiter = null;
+    this._onData = ev => {
+      try {
+        const d = C.parseTreadmillData(ev.target.value), out = {};
+        if (d.speedKph !== undefined) out.mph = C.kphToMph(d.speedKph);
+        if (d.distanceM !== undefined) out.distanceM = d.distanceM;
+        if (d.inclinePct !== undefined) out.inclinePct = d.inclinePct;
+        if (d.hr) out.hr = d.hr;
+        this.emit('data', out);
+      } catch (e) { /* ignore */ }
+    };
+    this._onCP = ev => {
+      try {
+        const r = C.parseControlPointResponse(ev.target.value), w = this._waiter;
+        if (w && r.opcode === 0x80 && r.requestOpcode === w.op) { this._waiter = null; w.done(r.ok); }
+      } catch (e) { /* ignore */ }
+    };
+  }
+  _request() { return navigator.bluetooth.requestDevice({ filters: [{ services: [UUIDS.FTMS] }] }); }
+  async _open() {
+    this.server = await this.device.gatt.connect();
+    this._controlled = false; this._listening = false; this.cp = null; this.canSetSpeed = false;
+    const svc = await this.server.getPrimaryService(UUIDS.FTMS);
+    let data = null;
+    try { data = await svc.getCharacteristic(UUIDS.TREADMILL_DATA); } catch (e) { data = null; }
+    if (!data) throw plainError('That looks like the bike trainer, not the treadmill. Pick the treadmill in the list.');
+    data.addEventListener('characteristicvaluechanged', this._onData);
+    await data.startNotifications();
+    try {
+      const f = await svc.getCharacteristic(UUIDS.FTMS_FEATURE);
+      this.canSetSpeed = C.parseFtmsFeature(await f.readValue()).speedTarget;
+    } catch (e) { this.canSetSpeed = false; }
+    if (this.canSetSpeed) {
+      try { this.cp = await svc.getCharacteristic(UUIDS.CONTROL_PT); } catch (e) { this.cp = null; this.canSetSpeed = false; }
+    }
+  }
+  _command(bytes) {                       // one write, then wait up to 3 s for the reply
+    return this._enqueue(async () => {
+      if (!this._listening) {             // subscribe only once the person has asked for a change
+        this.cp.addEventListener('characteristicvaluechanged', this._onCP);
+        await this.cp.startNotifications();
+        this._listening = true;
+      }
+      let timer;
+      const reply = new Promise(resolve => {
+        timer = setTimeout(() => { this._waiter = null; resolve(false); }, 3000);
+        this._waiter = { op: bytes[0], done: ok => { clearTimeout(timer); resolve(ok); } };
+      });
+      try {
+        if (typeof this.cp.writeValueWithResponse === 'function') await this.cp.writeValueWithResponse(bytes);
+        else await this.cp.writeValue(bytes);
+      } catch (e) { clearTimeout(timer); this._waiter = null; return false; }
+      return reply;
+    });
+  }
+  // Resolves 'ok', 'refused', or 'skipped' (stillWanted() said no before the speed was sent).
+  async setSpeed(mph, stillWanted) {
+    if (this.state !== 'connected' || !this.cp) return 'refused';
+    try {
+      if (!this._controlled) {
+        if (!await this._command(C.encRequestControl())) return 'refused';
+        this._controlled = true;
+      }
+      if (stillWanted && !stillWanted()) return 'skipped';
+      return await this._command(C.encSetTargetSpeed(C.mphToKph(mph))) ? 'ok' : 'refused';
+    } catch (e) { return 'refused'; }
+  }
+}
+
+// Demo treadmill (?sim=1). The belt follows the speed the session last announced, about 3 s behind.
+class SimTreadmill extends Emitter {
+  constructor() {
+    super();
+    this.name = 'Demo treadmill'; this.state = 'connected'; this.canSetSpeed = true;
+    this.want = 0; this.mph = 0; this.dist = 0;
+    this.log = [];                                     // every write the app sends
+  }
+  async connect() {}
+  disconnect() {}
+  announce(mph) { this.want = mph; }
+  async setSpeed(mph, stillWanted) {
+    this.log.push({ op: 0x00 });
+    if (stillWanted && !stillWanted()) return 'skipped';
+    this.log.push({ op: 0x02, mph });
+    return 'ok';
+  }
+  step(dt) {                                           // dt in workout seconds
+    this.mph += (this.want - this.mph) * (1 - Math.exp(-dt / 3));
+    this.dist += C.mphToKph(this.mph) / 3.6 * dt;
+    this.emit('data', { mph: this.mph, distanceM: this.dist, inclinePct: 1 });
+  }
+}
+
 // Small seeded random generator, so the demo trainer behaves the same every run.
 function mulberry32(a) {
   return function () {
@@ -455,6 +566,13 @@ function onTrainerData(d) {
   L.lastDataAt = now;
 }
 function onHrData(d) { state.live.hr = d.hr; state.live.hrAt = performance.now(); }
+const belt = { mph: null, at: 0, distanceM: null, distAt: 0 };          // latest treadmill readings
+function onTreadmillData(d) {
+  const now = performance.now();
+  if (d.mph != null) { belt.mph = d.mph; belt.at = now; }
+  if (d.distanceM != null) { belt.distanceM = d.distanceM; belt.distAt = now; if (typeof runDistance === 'function') runDistance(d.distanceM); }
+  if (d.hr != null && !state.hrm) { state.live.hr = d.hr; state.live.hrAt = now; }
+}
 // Seconds since data last arrived, measured on the ride clock (so ?speed= tests stay consistent).
 const ageOf = t => (t > 0 ? (performance.now() - t) * SPEED / 1000 : Infinity);
 const avg3 = () => {
@@ -477,13 +595,13 @@ function toast(text, opts) {
 }
 
 function wire(dev) {
-  dev.on('data', dev instanceof BleHeartRate ? onHrData : onTrainerData);
+  dev.on('data', dev instanceof BleHeartRate ? onHrData : dev instanceof BleTreadmill || dev instanceof SimTreadmill ? onTreadmillData : onTrainerData);
   dev.on('status', (text, opts) => {
     state.status = text; toast(text, opts);
     if (state.screen === 'connect') render();
   });
 }
-const friendly = e => (e && e.name === 'NotFoundError' ? 'No device was chosen.' : 'Could not connect: ' + ((e && e.message) || e));
+const friendly = e => (e && e.plain ? e.message : e && e.name === 'NotFoundError' ? 'No device was chosen.' : 'Could not connect: ' + ((e && e.message) || e));
 
 async function connectTrainer() {
   if (!HAS_BT) return;
@@ -506,6 +624,26 @@ async function connectHrm() {
 function useDemo() {
   const t = new SimTrainer(); wire(t);
   state.trainer = t; state.status = 'Demo trainer ready.'; render();
+}
+const treadmillLine = t => 'Treadmill connected. It reports speed and distance. ' +
+  (t.canSetSpeed ? 'It says it accepts speed changes from an app.' : 'It does not accept speed changes from an app; set speeds on its console.');
+function dropTreadmill() {
+  if (state.treadmill) safe(() => state.treadmill.disconnect());
+  state.treadmill = null; belt.mph = belt.distanceM = null; belt.at = belt.distAt = 0;
+}
+async function connectTreadmill() {
+  if (!HAS_BT) return;
+  dropTreadmill();
+  const t = new BleTreadmill(); wire(t);
+  state.status = 'Pick your treadmill in the Bluetooth list…'; render();
+  try { await t.connect(); state.treadmill = t; state.status = treadmillLine(t); }
+  catch (e) { state.treadmill = null; state.status = friendly(e); }
+  render();
+}
+function useDemoTreadmill() {
+  dropTreadmill();
+  const t = new SimTreadmill(); wire(t);
+  state.treadmill = t; state.status = treadmillLine(t); render();
 }
 function useNoTrainer() { state.trainer = new NullTrainer(); startFlow(ui.workoutId); }
 
