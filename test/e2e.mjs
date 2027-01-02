@@ -482,6 +482,34 @@ async function main() {
     await p.context().close();
   }
 
+  {   // ERG off / on, byte for byte: off = simulation (0x11), on = target power (0x05), and no 0x05 while off
+    const p = await blePage();
+    await p.getByRole('button', { name: 'Connect Trainer' }).click();
+    await p.run(100);
+    await p.bt(() => { window.__erg.state.ftp = 250; });
+    await p.bt(FEED);
+    await p.bt(() => window.__erg.startWorkout('end45'));
+    await p.run(6000);                                   // ~360 ride-seconds: in the steady block at 68 %
+    await p.bt(() => { window.__bt.written.length = 0; document.getElementById('bErg').click(); });
+    await p.run(200);
+    const first = await p.bt(() => window.__bt.written.slice());
+    check('BLE: ERG off sends Set Indoor Bike Simulation at 1 % (0x11)', same(first, [hx(0x11, 0, 0, 100, 0, 40, 51)]), first.join(','));
+    await p.bt(() => document.getElementById('bP').click());
+    await p.run(1000);
+    check('BLE: ERG off, Grade +0.5 sends 1.5 %', (await p.bt(() => window.__bt.written)).includes(hx(0x11, 0, 0, 150, 0, 40, 51)));
+    await p.bt(() => { document.getElementById('bPause').click(); });
+    await p.run(1000);
+    await p.bt(() => { document.getElementById('bPause').click(); });
+    await p.run(12000);                                  // pause, resume, a keepalive and into the cool-down
+    const whileOff = await p.bt(() => window.__bt.written.slice());
+    check('BLE: no 0x05 while ERG is off; the keepalive re-sends the sim command', !whileOff.some(x => x.startsWith('05')) && whileOff.filter(x => x === hx(0x11, 0, 0, 150, 0, 40, 51)).length >= 3, whileOff.join(','));
+    await p.bt(() => { window.__bt.written.length = 0; document.getElementById('bErg').click(); });
+    await p.run(100);
+    const on = await p.bt(() => ({ w: window.__bt.written.slice(), t: window.__erg.getSamples().slice(-1)[0].target }));
+    check('BLE: ERG on sends the current watts (0x05) at once', on.w.length >= 1 && on.w[0] === hx(0x05, 170, 0), JSON.stringify(on));
+    await p.context().close();
+  }
+
   // ---- treadmill: the safety rules, against the fake Web Bluetooth ----
   async function runPage(controlOn) {
     const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
