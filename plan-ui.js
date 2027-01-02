@@ -1,6 +1,6 @@
-// ERG app, part 3 of 4: the training plan screens (Today, session preview, guided player).
+// ERG app, part 3 of 5: the training plan screens (Today, session preview, guided player).
 // The four parts are plain scripts loaded in order by index.html and share one top-level scope
-// (app.js, views.js, plan-ui.js, main.js). Split only to keep each file small.
+// (app.js, views.js, plan-ui.js, coach-ui.js, main.js). Split only to keep each file small.
 'use strict';
 
 // ---------------------------------------------------------------------------
@@ -8,9 +8,11 @@
 // for runs, strength, swims and race day. Bike sessions use the ride engine above.
 // ---------------------------------------------------------------------------
 const P = globalThis.PLAN;
-const WEEKS = P.buildWeeks(WK);
+const BASE_WEEKS = P.buildWeeks(WK);                // the plan as written
+let WEEKS = BASE_WEEKS;                             // ... as it stands today (see rebuild() in coach-ui.js)
 const PLAN_KEY = 'erg.plan.v1';
-const plan = { done: {}, weights: {}, easyMph: 5.0 };
+const plan = { done: {}, weights: {}, easyMph: 5.0,
+  moves: {}, skipped: {}, remap: {}, away: null, gate: null, t2: {}, openWater: {}, swim750: null, weightLog: [] };
 function loadPlan() {
   try {
     const p = JSON.parse(localStorage.getItem(PLAN_KEY) || 'null');
@@ -18,6 +20,11 @@ function loadPlan() {
     if (p.done && typeof p.done === 'object') plan.done = p.done;
     if (p.weights && typeof p.weights === 'object') plan.weights = p.weights;
     if (isFinite(p.easyMph) && p.easyMph >= 3 && p.easyMph <= 10) plan.easyMph = p.easyMph;
+    for (const k of ['moves', 'skipped', 'remap', 't2', 'openWater']) if (p[k] && typeof p[k] === 'object') plan[k] = p[k];
+    if (p.away && typeof p.away === 'object') plan.away = p.away;
+    if (p.gate && Array.isArray(p.gate.log)) plan.gate = p.gate;
+    if (p.swim750 && p.swim750.sec > 0) plan.swim750 = p.swim750;
+    if (Array.isArray(p.weightLog)) plan.weightLog = p.weightLog;
   } catch (e) { /* ignore */ }
 }
 function savePlan() { try { localStorage.setItem(PLAN_KEY, JSON.stringify(plan)); } catch (e) { /* ignore */ } }
@@ -35,7 +42,7 @@ const SPORT = { bike: 'Bike', run: 'Run', strength: 'Strength', swim: 'Swim', ra
 const sportTag = s => '<span class="tag">' + SPORT[s.type] + '</span>';
 const fmtPlanDay = d => d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const fmtPlanShort = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-function markDone(id, mins) { plan.done[id] = { at: Date.now(), mins: Math.round(mins || 0) }; savePlan(); }
+function markDone(id, mins) { plan.done[id] = { at: Date.now(), mins: Math.round(mins || 0), day: todayIso() }; savePlan(); }
 
 function openSession(id) {
   const s = findSession(id);
@@ -53,7 +60,7 @@ function sessionCard(s, big) {
     '<p class="muted">' + esc(s.blurb) + '</p>' +
     '<button class="btn ' + (big && !done ? 'big primary' : 'wide') + '" data-act="plan-open" data-id="' + s.id + '">' + (done ? 'Do it again' : 'Start') + '</button></div>';
 }
-const FIRST_DOW = WEEKS[0].days.findIndex(l => l.length);          // the Kickoff week starts part way through
+const FIRST_DOW = BASE_WEEKS[0].days.findIndex(l => l.length);          // the Kickoff week starts part way through
 function viewToday() {
   const at = P.where(today()), wkNow = WEEKS[at.week - 1];
   if (ui.planWeek == null) ui.planWeek = at.week;
@@ -65,48 +72,48 @@ function viewToday() {
     top = '<div class="panel"><h2>Your plan starts ' + fmtPlanDay(first) + '.</h2><p class="muted">' + n + (n === 1 ? ' day' : ' days') +
       ' from now. Nothing to do today. The first session is below if you want to look at it or start early.</p></div>' + wkNow.days[FIRST_DOW].map(s => sessionCard(s, false)).join('');
   } else {
-    const list = wkNow.days[at.dow], left = list.filter(s => !plan.done[s.id]);
-    const missed = [];
-    for (let d = 0; d < at.dow; d++) for (const s of wkNow.days[d]) if (!plan.done[s.id]) missed.push(s);
+    const list = P.sessionsOn(WEEKS, todayIso(), plan), left = list.filter(s => !plan.done[s.id]);
     let tomorrow = '';
     if (!left.length) {
       const nd = at.dow < 6 ? { w: at.week, d: at.dow + 1 } : at.week < P.WEEKS_N ? { w: at.week + 1, d: 0 } : null;
-      const nl = nd ? WEEKS[nd.w - 1].days[nd.d] : [];
+      const nl = nd ? P.sessionsOn(WEEKS, weekIso(nd.w, nd.d), plan) : [];
       tomorrow = '<div class="panel"><h2>' + (list.length ? 'Done for today.' : 'Rest day.') + '</h2><p class="muted">' +
         (list.length ? 'Nice work. ' : 'Nothing planned. Walk, stretch, or do nothing at all. ') +
         (nl.length ? 'Tomorrow: ' + esc(nl.map(s => s.title).join(', then ')) + '.' : nd ? 'Tomorrow is a rest day.' : '') + '</p></div>';
     }
-    top = tomorrow + list.map((s, i) => sessionCard(s, s === left[0])).join('') +
-      (missed.length ? '<h3 style="margin-top:22px">Earlier this week, not done yet</h3><p class="muted">Do one if you have time and energy. Otherwise let it go. Never double up hard days to catch up.</p><div class="list">' +
-        missed.map(s => weekRow(s)).join('') + '</div>' : '');
+    top = t2Panel() + tomorrow + list.map(s => sessionCard(s, s === left[0])).join('') + missedStrip();
   }
   const head = at.after ? '' : '<div class="row between" style="align-items:baseline"><h1 id="planHead">' + (at.before ? 'Starts ' + fmtPlanShort(P.dateOf(1, FIRST_DOW)) : fmtPlanDay(P.dateOf(at.week, at.dow))) + '</h1>' +
     '<span class="badge" id="planWeek" style="font-size:18px">Week ' + at.week + ' of ' + P.WEEKS_N + ' · ' + esc(wkNow.phase) + '</span></div>' +
     '<p class="muted" id="planFocus">' + toRace + ' days to the Pigman sprint. ' + esc(wkNow.focus) + '</p>';
   // the week list (any week can be browsed with the arrows)
-  const days = wk.days.map((list, d) => {
+  const every = WEEKS.flatMap(w => w.days.flat()), onDay = d => every.filter(s => P.dateFor(s, plan) === weekIso(wk.n, d));
+  const days = wk.days.map((_, d) => {
+    const list = onDay(d);
     const isToday = !at.before && !at.after && ui.planWeek === at.week && d === at.dow;
     return '<div class="pl-day' + (isToday ? ' now' : '') + '"><div class="pl-date"><b>' + P.DOW[d] + '</b><br><small class="muted">' + fmtPlanShort(P.dateOf(wk.n, d)) + '</small></div><div class="grow">' +
       (list.length ? list.map(s => weekRow(s)).join('') : '<div class="muted pl-rest">' + (wk.n === 1 && d < FIRST_DOW ? '—' : 'Rest') + '</div>') + '</div></div>';
   }).join('');
-  const total = wk.days.reduce((a, l) => a + l.reduce((b, s) => b + sessionMin(s), 0), 0);
+  const total = wk.days.reduce((a, _, d) => a + onDay(d).reduce((b, s) => b + (plan.skipped[s.id] ? 0 : sessionMin(s)), 0), 0);
   return '<div class="screen stack"><div class="topbar"><h1 style="font-size:26px;margin:0" class="muted">ERG</h1><div class="row">' +
     '<button class="btn small" data-act="go" data-to="library">Library</button>' +
     '<button class="btn small" data-act="go" data-to="history">History</button>' +
     '<button class="btn small" data-act="go" data-to="settings">Settings</button>' +
     '<button class="btn small" data-act="go" data-to="connect">' + (state.trainer ? esc(state.trainer.name) : 'Connect') + '</button></div></div>' +
-    head + top +
+    head + coachTop() + top +
     '<div class="row between" style="margin-top:26px"><button class="btn small" data-act="plan-week" data-d="-1"' + (wk.n <= 1 ? ' disabled' : '') + '>‹</button>' +
     '<div style="text-align:center"><h2 style="margin:0">Week ' + wk.n + ' · ' + esc(wk.phase) + '</h2><small class="muted">' + fmtPlanShort(P.dateOf(wk.n, 0)) + ' – ' + fmtPlanShort(P.dateOf(wk.n, 6)) +
     ' · about ' + fmtHM(total * 60) + (wk.recovery ? ' · recovery week' : '') + '</small></div>' +
     '<button class="btn small" data-act="plan-week" data-d="1"' + (wk.n >= P.WEEKS_N ? ' disabled' : '') + '>›</button></div>' +
     '<div class="list">' + days + '</div>' +
+    '<button class="btn wide" data-act="go" data-to="race">Race plan' + (P.where(today()).week < RACE_FROM && !P.where(today()).after ? ' (unlocks week ' + RACE_FROM + ')' : '') + '</button>' +
     '<button class="btn wide" data-act="plan-ics">Add the whole plan to my calendar</button></div>';
 }
 function weekRow(s) {
   const done = plan.done[s.id], m = sessionMin(s);
+  const note = done ? '' : plan.skipped[s.id] ? 'skipped · ' : plan.moves[s.id] ? 'moved here · ' : '';
   return '<button class="item pl-row sp-' + s.type + '" data-act="plan-open" data-id="' + s.id + '">' + sportTag(s) + '<b class="pl-name">' + esc(s.title) + '</b>' +
-    '<span class="pl-min muted">' + (done ? '<b class="ok">✓</b> ' : '') + (m ? 'about ' + m + ' min' : '') + '</span></button>';
+    '<span class="pl-min muted">' + note + (done ? '<b class="ok">✓</b> ' : '') + (m ? 'about ' + m + ' min' : '') + '</span></button>';
 }
 
 // ---- Session preview (everything except bike rides) ----
@@ -142,16 +149,20 @@ function viewSession() {
   if (!s) return viewToday();
   const steps = P.guided(s, plan), m = P.minutesOf(steps, s), done = plan.done[s.id];
   const tm = state.treadmill;
+  const held = s.off || 0, shownEasy = paceNow(curWeekNo());
+  const water = s.openWater ? '<div class="chips" id="water">' + [['', 'Pool'], ['1', 'Open water']].map(o => '<button class="chip' + (!!s.open === !!o[0] ? ' on' : '') + '" data-act="open-water" data-id="' + s.id + '" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>' +
+    (s.open ? '<div class="note">Never swim alone. Skip open water if it is below 60 F.</div>' : '') : '';
   const speed = s.type === 'run' ? '<button class="btn wide" data-act="go" data-to="connect">' + (tm ? 'Treadmill: ' + esc(tm.name) : 'Connect Treadmill (optional)') + '</button>' +
-    '<div class="panel stack"><div class="row between"><span><b>Your easy speed</b> <span class="muted">(a pace you can talk at)</span></span>' +
-    '<span class="stepper"><button class="btn" data-act="plan-mph" data-d="-0.1">−</button><span class="val" id="easyMph" style="font-size:32px;min-width:120px">' + plan.easyMph.toFixed(1) +
+    '<div class="panel stack"><div class="row between"><span><b>Your easy speed</b> <span class="muted">this week (a pace you can talk at)</span></span>' +
+    '<span class="stepper"><button class="btn" data-act="plan-mph" data-d="-0.1">−</button><span class="val" id="easyMph" style="font-size:32px;min-width:120px">' + shownEasy.toFixed(1) +
     ' mph</span><button class="btn" data-act="plan-mph" data-d="0.1">+</button></span></div>' +
-    '<div class="muted">The plan is written for 5.0. Changing this shifts every speed in every run by the same amount. Set the treadmill to 1% incline.</div></div>' : '';
+    '<div class="muted">Changing this shifts every speed in every run by the same amount. The plan adds 0.2 every four weeks when your runs say you are ready. Set the treadmill to 1% incline.</div>' +
+    (held ? '<div class="note info">The speeds below are held ' + held.toFixed(1) + ' mph under the written plan. Tapping + or − clears the hold.</div>' : '') + '</div>' : '';
   const gear = s.type === 'strength' ? '<div class="note">You need: the SelectTech dumbbells, resistance bands, a sturdy chair or step, a door to anchor a band and floor space. ' + (steps.some(x => x.note) ? esc(P.HEAVY_NOTE) + ' ' : '') + 'Press Start and follow along: it runs itself, and asks how the weights felt at the end.</div>' : '';
   return '<div class="screen stack"><div class="topbar"><button class="btn small" data-act="plan-home">‹ Today</button>' +
-    '<span class="muted">' + fmtPlanDay(P.dateOf(s.week, s.dow)) + ' · week ' + s.week + '</span></div>' +
+    '<span class="muted">' + planDateText(s) + ' · week ' + s.week + '</span></div>' +
     '<div><h1>' + esc(s.title) + '</h1><div class="muted" style="font-size:22px">' + (m ? 'About ' + m + ' min' : '') + (done ? ' · done ' + fmtDay(done.at) : '') + '</div></div>' +
-    '<p>' + esc(s.blurb) + '</p>' + gear + speed +
+    '<p>' + esc(s.blurb) + '</p>' + gear + speed + water +
     '<button class="btn big primary" data-act="plan-start">Start</button>' +
     figStrip(steps) + '<ol class="steps">' + outline(steps) + '</ol>' +
     (done ? '' : '<button class="btn wide" data-act="plan-mark">I did this already — mark it done</button>') + '</div>';
@@ -163,11 +174,12 @@ function startGuide(id) {
   if (!s) return;
   const steps = P.guided(s, plan);
   if (!steps.length) return;
+  if (ui.t2 && ui.t2.brickId === id) { stopT2(); ui.t2 = null; }
   ui.g = { session: s, steps, i: -1, left: 0, paused: false, elapsed: 0, beeped: 0, finished: false, run: null,
     tiles: s.type === 'strength' ? P.blocks(steps) : null, extra: 0, reached: 0, felt: {}, feltSaved: false };
   if (s.type === 'run') {
     const fresh = state.treadmill && ageOf(belt.distAt) <= 5;
-    ui.g.run = { startedAt: Date.now(), samples: [], acc: 0, dist: 0, real: fresh, last: fresh ? belt.distanceM : null, clock: 0, sec: 0 };
+    ui.g.run = { startedAt: Date.now(), samples: [], mon: C.hrCeilingMonitor(), acc: 0, dist: 0, real: fresh, last: fresh ? belt.distanceM : null, clock: 0, sec: 0 };
   }
   ui.armed = null;
   unlockAudio(); acquireWake();
@@ -176,6 +188,11 @@ function startGuide(id) {
   enterStep(0);
 }
 const weightFor = exId => P.weightOf(exId, plan.weights);          // pounds; 0 = bodyweight
+function setWeight(ex, w) {                                        // the log feeds the weekly review
+  const from = weightFor(ex);
+  if (w !== from) plan.weightLog = plan.weightLog.concat({ ex, from, to: w, day: todayIso() }).slice(-300);
+  plan.weights[ex] = { w, at: Date.now() };
+}
 const lbText = w => (w ? w + ' lb' : 'bodyweight');
 const nudgeFor = (exId, dir) => P.nudge(weightFor(exId), dir, P.EX[exId].bare);
 function enterStep(i) {
@@ -208,7 +225,9 @@ function runTick(g, dtSec, st) {
   while (R.sec < Math.floor(R.clock)) {
     R.sec++;
     R.samples.push({ t: R.sec - 1, target: mph, mph: beltNow() == null ? null : Math.round(beltNow() * 100) / 100,
-      hr: ageOf(state.live.hrAt) <= 5 ? state.live.hr : null, dist: Math.round(R.dist * 10) / 10 });
+      hr: heartRate(5), dist: Math.round(R.dist * 10) / 10 });
+    const type = P.runType(g.session);                        // easy and long runs only, never intervals or bricks
+    if (R.mon.feed(R.sec, heartRate(5), ceilingBpm(), (type === 'easy' || type === 'long') && st.head === 'EASY RUN')) hrWarn('Heart rate is above easy. Slow the belt by 0.2.');
   }
 }
 const beltNow = () => (state.treadmill && ageOf(belt.at) <= 5 ? belt.mph : null);
@@ -218,7 +237,10 @@ async function saveRun(g) {
   const avg = key => { const v = ss.map(x => x[key]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const hrs = ss.map(x => x.hr).filter(x => x != null);
   const rec = { id: R.startedAt, startedAt: R.startedAt, workoutId: g.session.id, name: g.session.title, cat: 'run', kind: 'run', ftp: null,
-    duration: ss.length, dist: R.dist, est: !R.real || !!R.partial, m: { avgTarget: avg('target') || 0, avgMph: avg('mph'), avgHr: avg('hr'), maxHr: hrs.length ? Math.max(...hrs) : null } };
+    duration: ss.length, dist: R.dist, est: !R.real || !!R.partial, m: { avgTarget: avg('target') || 0, avgMph: avg('mph'), avgHr: avg('hr'), maxHr: hrs.length ? Math.max(...hrs) : null },
+    day: todayIso(), feel: null, planId: g.session.id, runType: P.runType(g.session), drift: C.drift(ss, 'run') };
+  if (rec.runType === 'easy' || rec.runType === 'long') rec.mpb = C.metresPerBeat(ss);
+  g.rec = rec;
   try { await RideStore.put(rec, ss); await refreshHistory(); } catch (e) { toast('Could not save this run.'); }
 }
 function tmReady(st) {
@@ -391,7 +413,7 @@ function liftsDone(g) {
 function viewGuideDone() {
   const g = ui.g;
   if (!g) return viewToday();
-  const at = P.where(today()), rest = at.before || at.after ? [] : WEEKS[at.week - 1].days[at.dow].filter(s => !plan.done[s.id]);
+  const at = P.where(today()), rest = at.before || at.after ? [] : P.sessionsOn(WEEKS, todayIso(), plan).filter(s => !plan.done[s.id]);
   const lifts = liftsDone(g);
   const feltRows = lifts.length ? '<div class="panel stack" id="felt"><h2>How did the weights feel?</h2>' + lifts.map(b => '<div class="felt-row"><span><b>' + esc(b.title) + '</b><br><span class="muted">' +
     esc(weightText(b)) + '</span></span><span class="felt-opts">' + [[1, 'Easy'], [0, 'Right'], [-1, 'Hard']].map(o => {
@@ -402,7 +424,7 @@ function viewGuideDone() {
     '<div class="stats"><div class="stat"><small>Session</small><b style="font-size:22px">' + esc(g.session.title) + '</b></div>' +
     '<div class="stat"><small>Time</small><b>' + fmtClock(Math.floor(g.elapsed)) + '</b></div>' +
     (g.run ? '<div class="stat"><small>Distance' + (g.run.real ? '' : ' (est.)') + '</small><b>' + miles(g.run.dist) + ' mi</b></div>' : '') + '</div>' +
-    (g.run && g.run.samples.length >= 60 ? '<p class="muted">Saved to History, where you can export it.</p>' : '') +
+    (g.rec ? feelRow(g.rec) + '<p class="muted">Saved to History, where you can export it.</p>' : '') + swimTimeRow(g) +
     '<p class="muted">' + (g.counted ? 'It is ticked off on your plan.' : 'Not ticked off, because less than most of it was done. Start it again any time, or mark it done from its page.') + '</p>' +
     (rest.length ? '<div class="panel"><b>Still on today’s list:</b> ' + esc(rest.map(s => s.title).join(', ')) + '</div>' : '') +
     feltRows + '<button class="btn big primary" data-act="' + (lifts.length ? 'g-done' : 'plan-home') + '">' + (lifts.length ? 'Done' : 'Back to Today') + '</button></div>';
@@ -425,7 +447,7 @@ const PLAN_ACT = {
   'plan-open': d => openSession(d.id),
   'plan-home': () => { ui.planSession = null; ui.g = null; go('today'); },
   'plan-week': d => { ui.planWeek = clamp((ui.planWeek || 1) + Number(d.d), 1, P.WEEKS_N); render(); },
-  'plan-mph': d => { plan.easyMph = clamp(Math.round((plan.easyMph + Number(d.d)) * 10) / 10, 3, 10); savePlan(); for (const k of Object.keys(SESSION_MIN)) delete SESSION_MIN[k]; render(); },
+  'plan-mph': d => overridePace(Number(d.d)),
   'plan-start': () => startGuide(ui.planSession),
   'plan-mark': () => { const s = findSession(ui.planSession); if (s) { markDone(s.id, sessionMin(s)); ui.planSession = null; go('today'); } },
   'plan-ics': () => saveTextFile(P.ics(WEEKS, sessionMin), 'pigman-training-plan.ics', 'text/calendar', 'Pigman training plan'),
@@ -452,7 +474,7 @@ const PLAN_ACT = {
   'g-w': d => {
     const g = ui.g, st = g && g.steps[g.i];
     if (!g || g.finished || !st || !st.ex) return;
-    plan.weights[st.ex] = { w: nudgeFor(st.ex, Number(d.d)), at: Date.now() }; savePlan(); render();
+    setWeight(st.ex, nudgeFor(st.ex, Number(d.d))); savePlan(); render();
   },
   'g-felt': d => { const g = ui.g; if (!g || !g.finished) return; g.felt[d.ex] = Number(d.v); render(); },
   'g-done': () => {
@@ -461,7 +483,7 @@ const PLAN_ACT = {
       g.feltSaved = true;
       for (const b of liftsDone(g)) {
         const v = g.felt[b.ex] || 0;
-        plan.weights[b.ex] = { w: v ? nudgeFor(b.ex, v) : weightFor(b.ex), at: Date.now() };
+        setWeight(b.ex, v ? nudgeFor(b.ex, v) : weightFor(b.ex));
       }
       savePlan();
     }
