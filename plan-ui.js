@@ -113,7 +113,8 @@ function weekRow(s) {
 const aboutMin = sec => 'about ' + Math.max(1, Math.round(sec / 60)) + ' min';
 function outline(steps) {
   if (steps.some(s => s.block)) {                              // strength: one line per exercise with its time
-    return P.blocks(steps).map(b => '<li>' + esc(b.title + ' · ' + b.dose + ' · ' + aboutMin(b.sec)) + (b.optional ? ' <span class="muted">(last set optional)</span>' : '') + '</li>').join('');
+    return P.blocks(steps).map(b => '<li>' + esc(b.title + ' · ' + b.dose + ' · ' + aboutMin(b.sec)) + (b.optional ? ' <span class="muted">(last set optional)</span>' : '') +
+      (b.ex ? '<div class="muted why" style="font-size:15px">' + esc(P.EX[b.ex].why) + '</div>' : '') + '</li>').join('');
   }
   const rows = [];
   for (const s of steps) {
@@ -123,13 +124,16 @@ function outline(steps) {
   }
   return rows.map(r => '<li>' + (r.n > 1 ? r.n + ' × ' : '') + esc(r.text) + '</li>').join('');
 }
+// No figure: just the name. Moving figures are heavy, so lists and the waiting tiles use the still form.
+const figSvg = (key, opts) => (globalThis.FIG && FIG.has(key) ? FIG.svg(key, opts) : '');
+const STILL = { still: 1 };
 function figStrip(steps) {
-  if (!globalThis.FIG) return '';
   const seen = [], cells = [];
   for (const b of P.blocks(steps)) {
-    if (!b.ex || seen.includes(b.fig)) continue;
+    const svg = b.ex && !seen.includes(b.fig) ? figSvg(b.fig, STILL) : '';
+    if (!svg) continue;
     seen.push(b.fig);
-    cells.push('<div class="fg-cell">' + FIG.svg(b.fig) + '<b>' + esc(b.title) + '</b></div>');
+    cells.push('<div class="fg-cell">' + svg + '<b>' + esc(b.title) + '</b></div>');
   }
   return cells.length ? '<div class="fg-strip">' + cells.join('') + '</div>' : '';
 }
@@ -143,7 +147,7 @@ function viewSession() {
     '<span class="stepper"><button class="btn" data-act="plan-mph" data-d="-0.1">−</button><span class="val" id="easyMph" style="font-size:32px;min-width:120px">' + plan.easyMph.toFixed(1) +
     ' mph</span><button class="btn" data-act="plan-mph" data-d="0.1">+</button></span></div>' +
     '<div class="muted">The plan is written for 5.0. Changing this shifts every speed in every run by the same amount. Set the treadmill to 1% incline.</div></div>' : '';
-  const gear = s.type === 'strength' ? '<div class="note">You need: the SelectTech dumbbells, resistance bands and floor space. Press Start and follow along: it runs itself, and asks how the weights felt at the end.</div>' : '';
+  const gear = s.type === 'strength' ? '<div class="note">You need: the SelectTech dumbbells, resistance bands, a sturdy chair or step, a door to anchor a band and floor space. ' + (steps.some(x => x.note) ? esc(P.HEAVY_NOTE) + ' ' : '') + 'Press Start and follow along: it runs itself, and asks how the weights felt at the end.</div>' : '';
   return '<div class="screen stack"><div class="topbar"><button class="btn small" data-act="plan-home">‹ Today</button>' +
     '<span class="muted">' + fmtPlanDay(P.dateOf(s.week, s.dow)) + ' · week ' + s.week + '</span></div>' +
     '<div><h1>' + esc(s.title) + '</h1><div class="muted" style="font-size:22px">' + (m ? 'About ' + m + ' min' : '') + (done ? ' · done ' + fmtDay(done.at) : '') + '</div></div>' +
@@ -171,10 +175,9 @@ function startGuide(id) {
   state.screen = 'guide';
   enterStep(0);
 }
-function weightFor(exId) {
-  const w = plan.weights[exId];
-  return w && isFinite(w.w) ? w.w : (P.EX[exId].start || null);
-}
+const weightFor = exId => P.weightOf(exId, plan.weights);          // pounds; 0 = bodyweight
+const lbText = w => (w ? w + ' lb' : 'bodyweight');
+const nudgeFor = (exId, dir) => P.nudge(weightFor(exId), dir, P.EX[exId].bare);
 function enterStep(i) {
   const g = ui.g;
   if (i >= g.steps.length) { finishGuide(true); return; }
@@ -305,7 +308,7 @@ function viewGuide() {
       '<div class="g-sub" style="font-size:clamp(20px,3.4vh,30px)">' + esc(st.sub || '') + '</div>';
     action = '<button class="btn primary" id="gGo" data-act="g-next">Done</button>';
   }
-  const fig = st.fig && globalThis.FIG ? FIG.svg(st.fig) : '';
+  const fig = st.fig ? figSvg(st.fig) : '';
   if (fig) main = '<div class="g-fig">' + fig + '<small class="muted">start → finish, on repeat</small></div><div class="g-txt">' + main + '</div>';
   return '<section class="ride guide" id="guide"><div class="r-top"><span class="name">' + esc(g.session.title) + (g.paused ? ' · PAUSED' : '') + '</span>' +
     '<span class="clock" id="gClock">' + fmtClock(Math.floor(g.elapsed)) + '</span><span class="badge" id="gStep">' + (g.i + 1) + ' / ' + g.steps.length + '</span></div>' +
@@ -323,25 +326,36 @@ const barPct = g => { const total = P.secondsOf(g.steps); return clamp((total - 
 function weightText(b) {
   if (b.load === 'band') return 'resistance band';
   if (b.load !== 'db1' && b.load !== 'db2') return 'no equipment';
-  return weightFor(b.ex) + ' lb' + (b.load === 'db2' ? ' in each hand' : ', one dumbbell');
+  const w = weightFor(b.ex);
+  return w ? w + ' lb' + (b.load === 'db2' ? ' in each hand' : ', one dumbbell') : 'bodyweight';
+}
+function cueText(st, b) {
+  if (st.change) return 'Other side. ' + st.cues[2];
+  if (st.rest && st.setNo === 1) {
+    const ready = b.load === 'db2' && weightFor(b.ex) ? 'your dumbbells ready.' : b.load === 'db1' && weightFor(b.ex) ? 'your dumbbell ready.' : b.load === 'band' ? 'your band.' : 'into position.';
+    return 'Next up. Get ' + ready + ' ' + st.cues[0] + (st.note ? ' ' + st.note : '');
+  }
+  if (st.rest && st.note) return st.note;
+  return st.cues[(st.setNo - 1) % st.cues.length];
 }
 function tile(g, b) {
   const st = g.steps[g.i], on = b.block === st.block;
-  const done = g.steps.slice(0, g.i).filter(s => s.block === b.block && !s.rest).map(s => s.setNo);
+  const todo = g.steps.slice(g.i).filter(s => s.block === b.block && !s.rest).map(s => s.setNo);   // sets with a side or more to go
   const finished = !on && !g.steps.slice(g.i).some(s => s.block === b.block);
   let dots = '';
-  for (let n = 1; n <= b.sets; n++) dots += '<i class="' + (done.includes(n) && !(on && !st.rest && st.setNo === n) ? 'full' : on && st.setNo === n ? 'now' : '') + '"></i>';
+  for (let n = 1; n <= b.sets; n++) dots += '<i class="' + (!todo.includes(n) ? 'full' : on && st.setNo === n ? 'now' : '') + '"></i>';
   let live = '';
   if (on) {
     const db = b.load === 'db1' || b.load === 'db2';
-    live = '<div class="t-live"><span class="t-head">' + (st.rest ? st.head : st.head === 'WARM-UP' ? 'WARM-UP' : 'SET ' + st.setNo + ' OF ' + st.sets + (st.optional ? ' · OPTIONAL' : '')) + '</span>' +
+    live = '<div class="t-live"><span class="t-head">' + (st.rest ? st.head : st.head === 'WARM-UP' ? 'WARM-UP' : 'SET ' + st.setNo + ' OF ' + st.sets + (st.side ? ' · ' + st.side.toUpperCase() : '') + (st.optional ? ' · OPTIONAL' : '')) + '</span>' +
       '<span class="t-num' + (st.rest ? ' rest' : '') + '" id="gNum">' + fmtClock(Math.max(0, Math.ceil(g.left))) + '</span></div>' +
-      '<div class="t-cue">' + esc(st.rest && st.setNo === 1 ? 'Next up. Get ' + (db ? 'your ' + (b.load === 'db2' ? 'dumbbells' : 'dumbbell') + ' ready.' : b.load === 'band' ? 'your band.' : 'into position.') + ' ' + st.cues[0] : st.cues[(st.setNo - 1) % st.cues.length]) + '</div>' +
-      (db ? '<div class="t-w"><button class="btn" data-act="g-w" data-d="-1" aria-label="Lighter">−</button><span id="gW">' + weightFor(b.ex) + ' lb</span>' +
+      '<div class="t-cue">' + esc(cueText(st, b)) + '</div>' +
+      (db ? '<div class="t-w"><button class="btn" data-act="g-w" data-d="-1" aria-label="Lighter">−</button><span id="gW">' + lbText(weightFor(b.ex)) + '</span>' +
         '<button class="btn" data-act="g-w" data-d="1" aria-label="Heavier">+</button></div>' : '');
   }
+  const svg = figSvg(b.fig, on ? undefined : STILL);            // only the current move is animated
   return '<div class="tile' + (on ? ' cur' : '') + (finished ? ' fin' : '') + '" data-block="' + b.block + '">' +
-    '<div class="t-fig">' + (globalThis.FIG ? FIG.svg(b.fig) : '') + '</div><div class="t-body">' +
+    (svg ? '<div class="t-fig">' + svg + '</div>' : '') + '<div class="t-body">' +
     '<div class="t-name">' + (finished ? '<b class="ok">✓</b> ' : '') + esc(b.title) + '</div>' +
     '<div class="t-dose">' + esc(b.dose) + ' <span class="muted">' + aboutMin(b.sec) + '</span><span class="t-dots">' + dots + '</span></div>' +
     (on ? '' : '<div class="t-eq muted">' + esc(weightText(b)) + '</div>') +
@@ -423,7 +437,7 @@ const PLAN_ACT = {
     const st = g.steps[g.i];
     // strength, mid-set: on to the next set; a new exercise keeps its changeover rest
     const next = g.steps[g.i + 1];
-    enterStep(g.tiles && !st.rest && next && next.rest && next.block === st.block ? g.i + 2 : g.i + 1);
+    enterStep(g.tiles && !st.rest && next && next.rest && !next.change && next.block === st.block ? g.i + 2 : g.i + 1);
   },
   'g-back': () => {
     const g = ui.g;
@@ -438,7 +452,7 @@ const PLAN_ACT = {
   'g-w': d => {
     const g = ui.g, st = g && g.steps[g.i];
     if (!g || g.finished || !st || !st.ex) return;
-    plan.weights[st.ex] = { w: P.nudge(weightFor(st.ex), Number(d.d)), at: Date.now() }; savePlan(); render();
+    plan.weights[st.ex] = { w: nudgeFor(st.ex, Number(d.d)), at: Date.now() }; savePlan(); render();
   },
   'g-felt': d => { const g = ui.g; if (!g || !g.finished) return; g.felt[d.ex] = Number(d.v); render(); },
   'g-done': () => {
@@ -446,8 +460,8 @@ const PLAN_ACT = {
     if (g && g.finished && !g.feltSaved) {
       g.feltSaved = true;
       for (const b of liftsDone(g)) {
-        const w = weightFor(b.ex), v = g.felt[b.ex] || 0;
-        plan.weights[b.ex] = { w: v ? P.nudge(w, v) : w, at: Date.now() };
+        const v = g.felt[b.ex] || 0;
+        plan.weights[b.ex] = { w: v ? nudgeFor(b.ex, v) : weightFor(b.ex), at: Date.now() };
       }
       savePlan();
     }
