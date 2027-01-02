@@ -610,6 +610,101 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Flat-road speed in m/s that a given power would hold (85 kg rider + bike, CdA 0.32, Crr 0.004, no wind).
+  // ---------------------------------------------------------------------------
+  function roadSpeed(watts) {
+    if (!(watts > 0)) return 0;
+    let lo = 0, hi = 30;
+    for (let i = 0; i < 30; i++) { const v = (lo + hi) / 2; (0.5 * 1.225 * 0.32 * v * v * v + 0.004 * 85 * 9.81 * v) / 0.975 < watts ? lo = v : hi = v; }
+    return lo;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Heart rate at work. All samples are 1 Hz.
+  // ---------------------------------------------------------------------------
+  const MPH_MS = 0.44704;
+  // The longest stretch of samples holding one target (speed or watts): {from, len}.
+  function constantBlock(samples) {
+    let best = { from: 0, len: 0 }, from = 0;
+    for (let i = 1; i <= samples.length; i++) {
+      if (i < samples.length && samples[i].target === samples[from].target) continue;
+      if (samples[from] && samples[from].target && i - from > best.len) best = { from, len: i - from };
+      from = i;
+    }
+    return best;
+  }
+  const HR_SKIP = 300, DRIFT_MIN = 1190, EFF_MIN = 590;     // 20 and 10 minutes, less the odd second lost between blocks
+  const avgOf = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const hasHr = s => isNum(s.hr) && s.hr > 0;
+  /* Heart-rate drift in percent over the constant block, first 5 minutes of it skipped.
+   * kind 'run':  (average HR of the second half / first half - 1) x 100
+   * kind 'ride': the same idea with power per heartbeat: (first half W/bpm / second half W/bpm - 1) x 100
+   * Positive = the heart is working harder for the same output. null without a 20 minute block or
+   * with heart rate (or power) missing for more than a fifth of either half. */
+  function drift(samples, kind) {
+    const b = constantBlock(samples);
+    if (b.len < DRIFT_MIN) return null;
+    const use = samples.slice(b.from + HR_SKIP, b.from + b.len), half = Math.floor(use.length / 2);
+    const vals = [use.slice(0, half), use.slice(use.length - half)].map(part => {
+      const ok = part.filter(s => hasHr(s) && (kind !== 'ride' || isNum(s.power)));
+      if (ok.length < 0.8 * part.length) return null;
+      return kind === 'ride' ? avgOf(ok.map(s => s.power)) / avgOf(ok.map(s => s.hr)) : avgOf(ok.map(s => s.hr));
+    });
+    if (!vals[0] || !vals[1]) return null;
+    const d = kind === 'ride' ? vals[0] / vals[1] - 1 : vals[1] / vals[0] - 1;
+    return Math.round(d * 1000) / 10;
+  }
+  // Metres covered per heartbeat over the constant block (first 5 minutes skipped).
+  // Speed is the belt's when the treadmill reported it, otherwise the target.
+  function metresPerBeat(samples) {
+    const b = constantBlock(samples);
+    if (b.len < EFF_MIN) return null;
+    const use = samples.slice(b.from + HR_SKIP, b.from + b.len), ok = use.filter(hasHr);
+    if (ok.length < 0.8 * use.length) return null;
+    const metres = ok.reduce((a, s) => a + (isNum(s.mph) ? s.mph : s.target) * MPH_MS, 0);
+    const beats = ok.reduce((a, s) => a + s.hr / 60, 0);
+    return Math.round(metres / beats * 1000) / 1000;
+  }
+  // Rides: average power / average heart rate, over the seconds that have both.
+  function powerPerBeat(samples) {
+    const ok = samples.filter(s => hasHr(s) && isNum(s.power));
+    if (ok.length < EFF_MIN || ok.length < 0.8 * samples.length) return null;
+    return Math.round(avgOf(ok.map(s => s.power)) / avgOf(ok.map(s => s.hr)) * 1000) / 1000;
+  }
+  const EASY_HR_SHARE = 0.77, CEIL_HOLD = 120, CEIL_GAP = 300;
+  const easyCeilingFrom = maxHr => (maxHr > 0 ? Math.round(EASY_HR_SHARE * maxHr) : null);
+  // feed(second, hr, ceiling, active) -> true when it is time to say "heart rate is above easy":
+  // 120 s above the ceiling without a break, and at least 5 minutes since the last time.
+  function hrCeilingMonitor() {
+    let over = 0, last = -Infinity;
+    return {
+      feed(t, hr, ceiling, active) {
+        over = active && isNum(hr) && ceiling > 0 && hr > ceiling ? over + 1 : 0;
+        if (over < CEIL_HOLD || t - last < CEIL_GAP) return false;
+        over = 0; last = t;
+        return true;
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Race day numbers for the sprint: 500 m swim, 25 km bike, 5 km run.
+  // o = {ftp, steadyMph, swim750Sec, t2Sec}; any of them may be missing. Times are seconds, all estimates.
+  // ---------------------------------------------------------------------------
+  const YARDS_750_IN_M = 750 * 0.9144;
+  function racePlan(o) {
+    const out = { bike: null, run: null, swim: null, t2: o.t2Sec > 0 ? Math.round(o.t2Sec) : null, total: null };
+    if (o.ftp > 0) out.bike = { lo: Math.round(0.88 * o.ftp), hi: Math.round(0.92 * o.ftp), sec: Math.round(25000 / roadSpeed(0.9 * o.ftp)) };
+    if (o.steadyMph > 0) {                     // first half mile 0.2 mph under, the rest at the steady speed
+      const first = 804.672, v = o.steadyMph * MPH_MS, v0 = (o.steadyMph - 0.2) * MPH_MS;
+      out.run = { mph: o.steadyMph, firstMph: Math.round((o.steadyMph - 0.2) * 10) / 10, sec: Math.round(first / v0 + (5000 - first) / v) };
+    }
+    if (o.swim750Sec > 0) out.swim = { sec: Math.round(o.swim750Sec * 500 / YARDS_750_IN_M) };   // 750 yards timed, 500 metres raced
+    if (out.bike && out.run && out.swim && out.t2 != null) out.total = out.swim.sec + out.bike.sec + out.run.sec + out.t2;
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   const ERGCore = {
     UUIDS, CP_RESULT, ZONES,
     parseTreadmillData, parseFtmsFeature, mphToKph, kphToMph, encSetTargetSpeed, encSetTargetIncline,
@@ -617,7 +712,8 @@
     encRequestControl, encReset, encStart, encStop, encSetTargetPower, encSetSim,
     zoneOf, flattenWorkout, segmentAt, targetAt, twentyMinuteEffort, describeWorkout, suggestWorkoutId,
     computeMetrics, rampTestTargetAt, rampFailureDetector, rampResult,
-    toTCX, tcxFilename, xmlEscape, fmtClock, fmtHM, slug, bestRolling
+    toTCX, tcxFilename, xmlEscape, fmtClock, fmtHM, slug, bestRolling,
+    roadSpeed, constantBlock, drift, metresPerBeat, powerPerBeat, easyCeilingFrom, hrCeilingMonitor, racePlan
   };
   root.ERGCore = ERGCore;
   if (typeof module !== 'undefined' && module.exports) module.exports = ERGCore;
