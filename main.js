@@ -15,8 +15,10 @@ const ACT = {
   demo: () => useDemo(),
   'connect-trainer': () => connectTrainer(),
   'connect-hrm': () => connectHrm(),
+  'connect-treadmill': () => connectTreadmill(),
+  'demo-treadmill': () => useDemoTreadmill(),
   reconnect: d => {
-    const dev = d.who === 'hrm' ? state.hrm : state.trainer;
+    const dev = d.who === 'hrm' ? state.hrm : d.who === 'treadmill' ? state.treadmill : state.trainer;
     if (dev && dev.reconnect) { $('toast').hidden = true; dev.reconnect(); }
   },
   'sheet-close': () => closeSheet(),
@@ -70,7 +72,7 @@ refreshHistory().then(() => { if (state.screen === 'library' || state.screen ===
 
 if (TESTING) {
   window.__erg = {
-    state, ui, core: C, spoken: testLog.spoken, testLog, plan, PLAN: P, WEEKS,
+    state, ui, belt, core: C, spoken: testLog.spoken, testLog, plan, PLAN: P, WEEKS,
     startWorkout(id) { ui.workoutId = id; ui.scale = 1; if (!state.trainer) useDemo(); startFlow(id); return !!(state.ride && state.ride.workout.id === id && !state.ride.finished); },
     getSamples() { return state.ride ? state.ride.samples : []; },
     finish() { finishRide(); }

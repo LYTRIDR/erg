@@ -9,33 +9,73 @@ browser.
 ## The training plan (open the app, do what it says)
 
 The app opens on **Today**. It reads the date and shows the session for that
-day from a 24-week plan that ends at the Pigman sprint triathlon on Sunday,
-June 13, 2027. Week 1 starts Monday, December 28, 2026. Tap **Start** and
-follow along.
+day from a plan that ends at the Pigman sprint triathlon on Sunday, June 13,
+2027. Week 1 (from Monday, December 28, 2026) is the Kickoff week: sessions on
+Friday January 1 (strength), Saturday (Ramp Test) and Sunday (easy run) only.
+Tap **Start** and follow along.
+
+Every full week from January 4:
+
+| Day | Session |
+| --- | --- |
+| Mon | Strength A (hips) |
+| Tue | Run |
+| Wed | Bike |
+| Thu | Strength B (core) |
+| Fri | Rest |
+| Sat | Long ride, a brick run straight after when listed, then Core 10 |
+| Sun | Long run |
+
+Race week has its own day-by-day layout. Swimming starts Monday, April 12, on
+Mondays and Thursdays. The phases are Base 1, Base 2, Build 1, Build 2, Peak,
+Taper and Race week. Weeks 5, 9, 13, 17 and 21 are light. The plan builds to
+about 1.5 times the sprint distances: a 750 swim, a 37.5 km ride and a 7.5 km
+(4.7 mi) run. Every session shows about how long it takes.
 
 - **Bike** days open the ride for that day. Connect the trainer, tap Start.
-- **Run** days are a treadmill timer. Each block shows a big countdown and the
-  speed to set, and a voice calls every change. Every run ends with a
-  five-minute hip routine on the floor. Set **Your easy speed** on the run
-  page once (a pace you can talk at); every other speed follows from it.
-- **Strength** days go one set at a time: the move, how to do it, the reps and
-  the dumbbell weight. Tap **Set done** and the rest timer runs. After the last
-  set of a lift it asks how the weight felt and sets the weight for next time.
-- Every lift, hold, warm-up move and stretch shows a stick figure moving from
-  the start position to the finish and back, next to the written cues.
-- **Swim** days (from week 9) are a checklist of sets to tick off at the pool.
-- Friday is always off. Every fourth week is lighter.
+- **Run** days are a treadmill timer. Each block shows a countdown and the
+  speed to set, and a voice calls every change. The plan is written for an easy
+  pace of 5.0 mph; **Your easy speed** on the run page shifts every speed by
+  the same amount. Tuesday and Sunday runs end with a short hip routine.
+- **Strength** days are hands-free: press Start and follow along. Four
+  exercises are on screen at once, the current one lit up with a countdown and
+  the cues. Every set and rest is on the clock (3 seconds a rep, twice that for
+  "each side" with a "switch sides" call, 40 s for walks and carries; 20 s rest
+  for band and bodyweight sets, 45 s for dumbbell sets, 30 s to change
+  exercise). Pause, Back, +15 s, Skip and End are there if you want them. At
+  the end one screen asks how each dumbbell weight felt.
+- Strength A is eight hip moves (the first three warm you up), Strength B a
+  short warm-up and seven core moves, Core 10 two rounds of four. Bands and the
+  SelectTech dumbbells cover all of it. Where the plan says "2 to 3 sets", Skip
+  the last one if you like. Single-leg versions arrive in week 10.
+- Every move shows a figure going from the start position to the finish and
+  back. With Reduce Motion turned on it holds the working position instead.
+- **Swim** days are a checklist of sets to tick off at the pool.
 
 A finished session gets a tick. Sessions you missed earlier in the week are
-listed under today's, to do or to let go. The arrows by the week title let you
-look ahead. **Add the whole plan to my calendar** makes a calendar file with
-one all-day entry per training day.
+listed under today's. The arrows by the week title let you look ahead. **Add
+the whole plan to my calendar** makes a calendar file with one all-day entry
+per training day.
 
 Ticks, weights and your easy speed are stored on the iPad inside Bluefy, like
 the rides. Clearing Bluefy's website data clears them.
 
 Adding `?date=2027-03-01` to the address shows the app as it will look on that
 day.
+
+## Treadmill (optional)
+
+On the **Connect** screen, or from a run's page, tap **Connect Treadmill** and
+pick the treadmill (a Spirit XT385 or another Bluetooth FTMS treadmill). The
+run then shows the belt speed beside the target and the real distance. Without
+a treadmill, distance is estimated from the target speed and marked **est.**
+Finished runs are saved in **History** and export as TCX.
+
+**Let the app set treadmill speed** is off unless you turn it on, and only
+appears if the treadmill says it accepts speed changes. When on, each block
+shows a **Set N mph** button. The belt changes only when you tap it. The app
+never starts or stops the belt and never changes the incline. If the treadmill
+refuses, the setting turns itself off; use the console.
 
 ## Set up the iPad (once)
 
@@ -127,12 +167,13 @@ or upload the file to Strava or Garmin Connect.
 Plain files, no build step: `index.html` (markup and styles), `app.js`,
 `views.js`, `plan-ui.js` and `main.js` (the app, in four parts), `core.js` (the maths and
 Bluetooth byte handling), `workouts.js` (the workout list), `plan.js` (the
-24-week plan: every run, lift and swim is data in that file), `figures.js`
-(the exercise figures: two or more poses per move, drawn as SVG). Tests:
+plan: every run, lift and swim is data in that file), `figures.js`
+(the exercise figures: a jointed body with two or more poses per move, drawn
+as SVG). Tests:
 
     node --test test/        # unit tests, about a second
     node test/e2e.mjs        # full simulated rides in a headless browser, ~2 minutes
     node test/plan.e2e.mjs   # the plan screens in a headless browser, ~1 minute
 
-Add `?sim=1` to the address for a fake trainer, and `&speed=60` to run it at 60
+Add `?sim=1` to the address for a fake trainer (and a Demo treadmill), and `&speed=60` to run it at 60
 times speed.
