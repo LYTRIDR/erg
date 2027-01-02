@@ -18,10 +18,10 @@ Every full week from January 4:
 
 | Day | Session |
 | --- | --- |
-| Mon | Strength A (hips) |
+| Mon | Strength A (legs) |
 | Tue | Run |
 | Wed | Bike |
-| Thu | Strength B (core) |
+| Thu | Strength B (hips, trunk, shoulders) |
 | Fri | Rest |
 | Sat | Long ride, a brick run straight after when listed, then Core 10 |
 | Sun | Long run |
@@ -39,15 +39,38 @@ about 1.5 times the sprint distances: a 750 swim, a 37.5 km ride and a 7.5 km
   the same amount. Tuesday and Sunday runs end with a short hip routine.
 - **Strength** days are hands-free: press Start and follow along. Four
   exercises are on screen at once, the current one lit up with a countdown and
-  the cues. Every set and rest is on the clock (3 seconds a rep, twice that for
-  "each side" with a "switch sides" call, 40 s for walks and carries; 20 s rest
-  for band and bodyweight sets, 45 s for dumbbell sets, 30 s to change
-  exercise). Pause, Back, +15 s, Skip and End are there if you want them. At
-  the end one screen asks how each dumbbell weight felt.
-- Strength A is eight hip moves (the first three warm you up), Strength B a
-  short warm-up and seven core moves, Core 10 two rounds of four. Bands and the
-  SelectTech dumbbells cover all of it. Where the plan says "2 to 3 sets", Skip
-  the last one if you like. Single-leg versions arrive in week 10.
+  the cues. Every set and rest is on the clock. Heavy leg lifts: 4 seconds a
+  rep, left side, 15 s to change over, right side, then 75 s rest. Other moves:
+  3 seconds a rep (twice that for "each side", with a "switch sides" call),
+  45 s rest with dumbbells, 20 s with a band or bodyweight, 30 s to change
+  exercise. Hops: half a second each, 45 s rest. Pause, Back, +15 s, Skip and
+  End are there if you want them. At the end one screen asks how each dumbbell
+  weight felt. The preview lists each move with one line on what it is for.
+
+  | Weeks | Strength |
+  | --- | --- |
+  | 1-5 (Learn) | Two sets of each lift to learn the positions (week 1: one, with a second optional) |
+  | 6-22 (Heavy) | Three sets of 6 to 8 heavy one-leg reps; two sets in light weeks |
+  | 23 (Taper) | Two sets of the lifts at the same weights, no hops; 1 to 2 sets on Thursday |
+  | 24 (Race week) | Monday only: warm-up, one easy set of split squats and calf raises |
+
+  - **Strength A (legs):** monster walk and single-leg glute bridge to warm up;
+    pogo hops from week 7 to 22; split squat (rear foot on a chair from week
+    6), Romanian deadlift (single-leg from week 6), step-up, calf raise
+    (single-leg from week 4) and, from week 6, bent-knee calf raise.
+  - **Strength B (hips, trunk):** a short warm-up, single-leg squat, single-leg
+    bridge (hip thrust from week 6), side-lying leg raise and side plank (side
+    plank with leg lift from week 10), suitcase carry, dead bug, Pallof press.
+    Weeks 9 to 23 add a shoulder block before and during swimming: external
+    rotation, push-up plus, straight-arm pulldown.
+  - **Core 10:** two rounds of dead bug, side plank, bird dog, single-leg
+    bridge.
+
+  Bands, the SelectTech dumbbells, a sturdy chair or step and a door anchor
+  cover all of it. Stop the hops if your Achilles or calves are sore. The
+  choice of heavy, low-rep leg work follows trials in runners, cyclists and
+  triathletes, mostly with heavier equipment than this; none tested this exact
+  program.
 - Every move shows a figure going from the start position to the finish and
   back. With Reduce Motion turned on it holds the working position instead.
 - **Swim** days are a checklist of sets to tick off at the pool.

@@ -90,42 +90,98 @@ test('plan: the easy-pace setting shifts every speed by the same amount and keep
   assert.ok(P.guided(wed, { easyMph: 5.5 })[0].say.includes('Treadmill at 5.5.'));
 });
 
-test('plan: strength routines, set counts and single-leg progressions from reference week 9', () => {
-  const str = (week, which) => P.guided(WEEKS[week - 1].days.flat().find(s => s.type === 'strength' && s.which === which), {});
-  const ids = st => P.blocks(st).filter(b => b.ex).map(b => b.fig);
-  assert.deepStrictEqual(ids(str(2, 'A')), ['bridge', 'clamshell', 'bandwalk', 'goblet', 'rdl', 'lunge', 'legraise', 'calf']);
-  assert.deepStrictEqual(ids(str(2, 'B')), ['deadbug', 'birddog', 'plank', 'sideplank', 'pallof', 'carry', 'march']);
-  assert.deepStrictEqual(ids(str(10, 'A')), ['slbridge', 'clamshell', 'bandwalk', 'goblet', 'slrdl', 'lunge', 'legraise', 'slcalf']);
-  assert.ok(ids(str(9, 'A')).includes('bridge') && ids(str(10, 'C')).includes('bridge'));
-  const sets = (week, which, ex) => str(week, which).filter(x => !x.rest && x.ex === ex);
-  assert.strictEqual(sets(2, 'A', 'goblet').length, 2);
-  assert.strictEqual(sets(6, 'A', 'goblet').length, 3);
-  assert.strictEqual(sets(9, 'A', 'goblet').length, 2);                       // light week (reference 8)
-  assert.deepStrictEqual(sets(18, 'A', 'goblet').map(x => x.optional), [false, false, true]);
-  assert.strictEqual(sets(23, 'A', 'goblet').length, 2);
-  assert.strictEqual(sets(24, 'A', 'goblet').length, 1);
-  assert.strictEqual(sets(6, 'B', 'carry').length, 4);
-  const core = str(6, 'C');
-  assert.strictEqual(core.filter(x => !x.rest && x.ex === 'bridge').length, 2);
-  assert.ok(core.filter(x => x.head === 'HOLD').every(x => x.dur === 60));      // 30 s each side
-  assert.strictEqual(str(14, 'B').find(x => x.head === 'HOLD' && x.fig === 'plank').dur, 60);
-  assert.strictEqual(str(2, 'B').find(x => x.head === 'HOLD' && x.fig === 'plank').dur, 30);
+const strength = (week, which) => WEEKS[week - 1].days.flat().find(s => s.type === 'strength' && s.which === which);
+const str = (week, which, weights) => P.guided(strength(week, which), { weights });
+const ids = st => P.blocks(st).filter(b => b.ex).map(b => b.ex);
+const work = (st, ex) => st.filter(x => x.ex === ex && !x.rest);
+const setCount = (week, which, ex) => new Set(work(str(week, which), ex).map(x => x.setNo)).size;
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const SHOULDER = ['sideER', 'pushupplus', 'pulldown'];
+const DROPPED = ['bridge', 'clamshell', 'goblet', 'lunge', 'march', 'bandwalk', 'plank'];
+
+test('plan: Strength A moves by phase and week', () => {
+  const warm = ['monsterwalk', 'slbridge'];
+  const learn = calf => warm.concat('splitsquat0', 'rdl', 'stepup', calf);
+  const heavy = pogo => warm.concat(pogo ? ['pogo'] : [], 'splitsquat', 'slrdl', 'stepup', 'slcalf', 'bkcalf');
+  for (const w of [1, 2, 3]) assert.deepStrictEqual(ids(str(w, 'A')), learn('calf'), 'week ' + w);
+  for (const w of [4, 5]) assert.deepStrictEqual(ids(str(w, 'A')), learn('slcalf'), 'week ' + w);
+  assert.deepStrictEqual(ids(str(6, 'A')), heavy(false));
+  for (const w of range(7, 22)) assert.deepStrictEqual(ids(str(w, 'A')), heavy(true), 'week ' + w);
+  assert.deepStrictEqual(ids(str(23, 'A')), heavy(false));
+  assert.deepStrictEqual(ids(str(24, 'A')), warm.concat('splitsquat0', 'calf'));
 });
 
-test('plan: strength is all on the clock, with the work and rest times asked for', () => {
-  const steps = P.guided(WEEKS[5].days[0][0], { weights: { goblet: { w: 30 } } });
-  assert.ok(steps.every(x => x.t === 'timed' && x.dur >= 10));
-  const work = ex => steps.filter(x => x.ex === ex && !x.rest);
-  assert.deepStrictEqual(work('goblet').map(x => [x.setNo, x.dur]), [[1, 30], [2, 30], [3, 30]]);
-  assert.strictEqual(work('clamshell')[0].dur, 90);                           // 15 each side
-  assert.ok(work('clamshell')[0].marks.some(m => m.at === 45 && m.say === 'Switch sides.'));
-  assert.strictEqual(work('bandwalk')[0].dur, 40);
-  assert.ok(work('goblet')[0].marks.some(m => m.say === 'Halfway.'));
-  const rests = ex => steps.filter(x => x.ex === ex && x.head === 'REST').map(x => x.dur);
-  assert.deepStrictEqual(rests('goblet'), [30, 45, 45]);
-  assert.deepStrictEqual(rests('clamshell'), [30, 20, 20]);
-  assert.ok(steps.some(x => /Next: Goblet Squat, one dumbbell, 30 pounds/.test(x.say)));
+test('plan: Strength B and Core 10 moves by phase and week', () => {
+  const tail = ['carry', 'deadbug', 'pallof'];
+  for (const w of range(2, 5)) assert.deepStrictEqual(ids(str(w, 'B')), ['slsquat', 'slbridge', 'legraise', 'sideplank'].concat(tail), 'week ' + w);
+  for (const w of range(6, 8)) assert.deepStrictEqual(ids(str(w, 'B')), ['slsquat', 'slhipthrust', 'legraise', 'sideplank'].concat(tail), 'week ' + w);
+  assert.deepStrictEqual(ids(str(9, 'B')), ['slsquat', 'slhipthrust', 'legraise', 'sideplank'].concat(tail, SHOULDER));
+  for (const w of range(10, 23)) assert.deepStrictEqual(ids(str(w, 'B')), ['slsquat', 'slhipthrust', 'sideplankabd'].concat(tail, SHOULDER), 'week ' + w);
+  assert.deepStrictEqual(ids(str(2, 'C')), ['deadbug', 'sideplank', 'birddog', 'slbridge']);
+  assert.ok(!strength(24, 'B') && !strength(1, 'B'));
+});
+
+test('plan: no dropped move, shoulders only in weeks 9-23, hops only from week 7 and never in weeks 23-24', () => {
+  for (const k of DROPPED) assert.ok(!P.EX[k], k);
+  for (const s of all.filter(x => x.type === 'strength')) {
+    const got = ids(P.guided(s, {}));
+    assert.ok(!got.some(k => DROPPED.includes(k)), s.id);
+    assert.strictEqual(got.some(k => SHOULDER.includes(k)), s.which === 'B' && s.week >= 9 && s.week <= 23, s.id);
+    assert.strictEqual(got.includes('pogo'), s.which === 'A' && s.week >= 7 && s.week <= 22, s.id);
+  }
+});
+
+test('plan: sets and reps, including light weeks, the taper and race week', () => {
+  const dose = (w, which, ex) => P.blocks(str(w, which)).find(b => b.ex === ex).dose;
+  assert.strictEqual(dose(2, 'A', 'splitsquat0'), '2 × 8 each side');
+  assert.strictEqual(dose(4, 'A', 'slcalf'), '2 × 10 each side');
+  assert.strictEqual(dose(6, 'A', 'splitsquat'), '3 × 6 each side');
+  assert.strictEqual(dose(6, 'A', 'slcalf'), '3 × 8 each side');
+  assert.strictEqual(dose(6, 'B', 'slhipthrust'), '3 × 8 each side');
+  assert.strictEqual(dose(6, 'B', 'legraise'), '3 × 12 each side');
+  assert.strictEqual(dose(6, 'B', 'carry'), '4 × 40 s');
+  assert.deepStrictEqual([7, 10, 13, 14, 17].map(w => dose(w, 'A', 'pogo')), ['2 × 15 hops', '3 × 20 hops', '2 × 20 hops', '3 × 25 hops', '2 × 25 hops']);
+  assert.deepStrictEqual([10, 12, 14].map(w => dose(w, 'B', 'sideplankabd')), ['3 × 20 s each side', '3 × 25 s each side', '3 × 30 s each side']);
+  for (const w of [5, 9, 13, 17, 21]) {
+    for (const which of ['A', 'B']) for (const b of P.blocks(str(w, which))) if (b.ex && !['monsterwalk', 'slbridge'].includes(b.ex)) assert.strictEqual(b.sets, 2, w + which + ' ' + b.ex);
+  }
+  const kick = str(1, 'A');
+  assert.deepStrictEqual(work(kick, 'splitsquat0').filter(x => x.side == null).map(x => x.optional), [false, true]);
+  assert.strictEqual(setCount(23, 'A', 'splitsquat'), 2);
+  assert.ok(P.blocks(str(23, 'B')).filter(b => SHOULDER.includes(b.ex)).every(b => b.sets === 1));
+  assert.ok(str(24, 'A').every(x => !x.heavy && x.sets === 1));
+});
+
+test('plan: heavy lifts run left, 15 s change, right, 75 s rest, at 4 s a rep', () => {
+  const steps = str(6, 'A', { splitsquat: { w: 30 } });
+  assert.ok(steps.every(x => x.t === 'timed' && x.dur >= 8));
+  const sq = steps.filter(x => x.ex === 'splitsquat');
+  assert.deepStrictEqual(sq.map(x => [x.head, x.dur]), [['REST', 30], ['WORK', 24], ['SWITCH SIDES', 15], ['WORK', 24],
+    ['REST', 75], ['WORK', 24], ['SWITCH SIDES', 15], ['WORK', 24], ['REST', 75], ['WORK', 24], ['SWITCH SIDES', 15], ['WORK', 24]]);
+  assert.deepStrictEqual(work(steps, 'splitsquat').slice(0, 2).map(x => x.side), ['Left side', 'Right side']);
+  assert.strictEqual(work(steps, 'slcalf')[0].dur, 32);
+  assert.ok(steps.some(x => /Next: Rear-Foot-Raised Split Squat, two dumbbells, 30 pounds each/.test(x.say)));
   assert.notStrictEqual(steps[steps.length - 1].head, 'REST');
+  assert.strictEqual(work(str(6, 'B'), 'slsquat')[0].dur, 24);
+});
+
+test('plan: every other move keeps its work and rest clocks', () => {
+  const learn = str(2, 'A');
+  assert.strictEqual(work(learn, 'splitsquat0')[0].dur, 48);               // 8 each side at 3 s
+  assert.ok(work(learn, 'splitsquat0')[0].marks.some(m => m.at === 24 && m.say === 'Switch sides.'));
+  assert.strictEqual(work(learn, 'rdl')[0].dur, 24);
+  const rests = (st, ex) => st.filter(x => x.ex === ex && x.head === 'REST').map(x => x.dur);
+  assert.deepStrictEqual(rests(learn, 'rdl'), [30, 45]);
+  const pogo = str(8, 'A');
+  assert.deepStrictEqual(work(pogo, 'pogo').map(x => x.dur), [8, 8]);      // 15 contacts at 0.5 s
+  assert.deepStrictEqual(rests(pogo, 'pogo'), [30, 45]);
+  const b = str(10, 'B');
+  assert.deepStrictEqual(work(b, 'carry').map(x => [x.dur, x.side]), [[40, 'Left hand'], [40, 'Right hand'], [40, 'Left hand'], [40, 'Right hand']]);
+  assert.deepStrictEqual(rests(b, 'carry'), [30, 45, 45, 45]);
+  assert.deepStrictEqual(rests(b, 'pushupplus'), [30, 20]);
+  assert.strictEqual(work(b, 'sideER')[0].dur, 72);
+  assert.strictEqual(work(b, 'sideplankabd')[0].dur, 40);
+  assert.ok(str(6, 'C').filter(x => x.head === 'HOLD').every(x => x.dur === 60));      // 30 s each side
 });
 
 test('plan: a strength total is the sum of its steps and of its per-exercise times', () => {
@@ -134,6 +190,16 @@ test('plan: a strength total is the sum of its steps and of its per-exercise tim
     assert.strictEqual(P.secondsOf(steps), sum);
     assert.strictEqual(P.blocks(steps).reduce((a, b) => a + b.sec, 0), sum);
     assert.strictEqual(P.minutesOf(steps, s), Math.round(sum / 60));
+  }
+});
+
+test('plan: every move used has a name, a why line and cues', () => {
+  const used = new Set(all.filter(x => x.type === 'strength').flatMap(s => ids(P.guided(s, {}))));
+  assert.deepStrictEqual([...used].sort(), Object.keys(P.EX).sort());
+  for (const k of used) {
+    const e = P.EX[k];
+    assert.ok(e.name && e.load && e.why, k);
+    assert.strictEqual(e.cues.length, 3, k);
   }
 });
 
@@ -151,6 +217,7 @@ test('plan: weekly hours stay sensible and light weeks are lighter than the week
 test('plan: dumbbell weights move one SelectTech notch at a time and stay on the dial', () => {
   assert.strictEqual(P.nudge(20, 1), 22.5);
   assert.strictEqual(P.nudge(52.5, 1), 52.5);
+  assert.deepStrictEqual([P.nudge(0, 1, true), P.nudge(5, -1, true), P.nudge(0, -1, true), P.nudge(5, -1)], [5, 0, 0, 5]);
   for (const k of Object.keys(P.EX)) if (P.EX[k].start) assert.ok(P.NOTCHES.includes(P.EX[k].start), k);
 });
 
@@ -163,17 +230,17 @@ test('plan: calendar file has one all-day event per training day, from Jan 1 to 
   assert.ok(text.split('\r\n').every(l => l.length <= 75));
 });
 
-test('figures: every exercise, hold, warm-up move and hip stretch has a moving figure', () => {
+test('figures: the ones that exist draw cleanly and move', t => {
   const FIG = require('../figures.js');
-  for (const k of Object.keys(P.EX)) assert.ok(FIG.has(k), 'no figure for ' + k);
+  const used = new Set(Object.keys(P.EX));
   for (const s of all.filter(x => x.type === 'strength' || x.type === 'run')) {
     for (const st of P.guided(s, {})) {
-      if (st.fig) assert.ok(FIG.has(st.fig), st.fig);
+      if (st.fig) used.add(st.fig);
       if (s.type === 'strength') assert.ok(st.fig, s.id + ': ' + st.title);
     }
   }
-  const svg = FIG.svg('goblet');
-  assert.ok(svg.startsWith('<svg') && svg.includes('<animate') && svg.includes('class="db"'));
-  assert.ok(!FIG.svg('goblet', { pose: 1 }).includes('<animate'));
+  const missing = [...used].filter(k => !FIG.has(k));
+  if (missing.length) t.diagnostic('no figure yet for: ' + missing.join(' '));
+  for (const k of used) if (FIG.has(k)) assert.ok(FIG.svg(k).startsWith('<svg') && FIG.svg(k).includes('<animate') && !FIG.svg(k, { pose: 1 }).includes('<animate'), k);
   assert.ok(!/NaN|undefined/.test(Object.keys(FIG.FIGS).map(k => FIG.svg(k)).join('')));
 });

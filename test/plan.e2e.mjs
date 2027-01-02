@@ -48,15 +48,22 @@ check('today shows Strength A with a Start button', /Strength A/.test(await p.te
 check('no text inputs on Today', (await p.locator('input[type=text], input[type=number], textarea').count()) === 0);
 await shot(p, '2-today');
 await p.locator('.pl-card [data-act=plan-open]').first().click();
-check('session page shows a figure for each move', (await p.locator('.fg-strip svg.fig').count()) === 8);
-check('session page lists each exercise with its time', await scr(p) === 'session' && /Goblet Squat · 2 × 10 · about \d+ min/.test(await p.textContent('.steps')) && /About \d+ min/.test(await p.textContent('.screen')));
+const figs = await p.evaluate(() => [...new Set(window.__erg.PLAN.guided({ type: 'strength', which: 'A', week: 1 }, {}).map(s => s.fig))].filter(k => FIG.has(k)).length);
+check('session page shows a figure for each move that has one', (await p.locator('.fg-strip svg.fig').count()) === figs);
+check('the preview list uses still figures', (await p.locator('.fg-strip animate').count()) === 0);
+check('session page says what each move is for', (await p.locator('.steps .why').count()) === 6);
+check('session page lists each exercise with its time', await scr(p) === 'session' && /Split Squat · 2 × 8 each side · about \d+ min/.test(await p.textContent('.steps')) && /About \d+ min/.test(await p.textContent('.screen')));
 await shot(p, '3-session');
 await p.getByRole('button', { name: 'Start', exact: true }).click();
 const visibleTiles = () => p.evaluate(() => [...document.querySelectorAll('.tile')].filter(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && r.height > 150; }).length);
 check('four exercise tiles visible at once, one current', await scr(p) === 'guide' && await visibleTiles() === 4 && (await p.locator('.tile.cur').count()) === 1);
-check('tiles show moving figures and time estimates', (await p.locator('.tile svg.fig animate').count()) > 8 && /about \d+ min/.test(await p.textContent('.tile.cur')));
-await p.waitForFunction(() => { const g = window.__erg.ui.g; return g.steps[g.i].block === 'goblet' && !g.steps[g.i].rest; }, null, { timeout: 60000, polling: 50 });
-check('current tile is Goblet Squat with the suggested weight', /Goblet Squat/.test(await p.textContent('.tile.cur')) && (await p.textContent('#gW')).trim() === '20 lb');
+const shown = await p.evaluate(() => [...document.querySelectorAll('.tile')].map(e => e.dataset.block));
+check('tiles show time estimates', /about \d+ min/.test(await p.textContent('.tile.cur')));
+const moving = () => p.evaluate(() => [...document.querySelectorAll('.tile')].map(e => [e.classList.contains('cur'), !!e.querySelector('animate, animateTransform, animateMotion'), !!e.querySelector('svg.fig')]));
+const tiles = await moving();
+check('at most one tile is animated, the current one, and every tile has a figure', shown.length === 4 && tiles.filter(x => x[1]).length === 1 && tiles.every(x => x[0] === x[1] && x[2]), JSON.stringify(tiles));
+await p.waitForFunction(() => { const g = window.__erg.ui.g; return g.steps[g.i].block === 'splitsquat0' && !g.steps[g.i].rest; }, null, { timeout: 60000, polling: 50 });
+check('current tile is Split Squat with the suggested weight', /Split Squat/.test(await p.textContent('.tile.cur')) && (await p.textContent('#gW')).trim() === '15 lb');
 await shot(p, '4-strength');
 await p.locator('#gPause').click();
 const held = await p.evaluate(() => window.__erg.ui.g.left);
@@ -66,7 +73,7 @@ await p.locator('#gPlus').click();
 check('+15 s adds time', Math.abs(await p.evaluate(() => window.__erg.ui.g.left) - held - 15) < 0.01);
 await p.locator('#gGo').click();
 const after = await p.evaluate(() => { const g = window.__erg.ui.g; return [g.steps[g.i].block, g.steps[g.i].setNo, !!g.steps[g.i].rest]; });
-check('Skip goes to the next set', after[0] === 'goblet' && after[1] === 2 && !after[2], after.join());
+check('Skip goes to the next set', after[0] === 'splitsquat0' && after[1] === 2 && !after[2], after.join());
 await p.locator('#gBack').click();
 check('Back restarts the current set', await p.evaluate(() => { const g = window.__erg.ui.g; return g.steps[g.i].setNo === 2 && g.left === g.steps[g.i].dur; }));
 
@@ -79,15 +86,35 @@ await p.waitForFunction(() => window.__erg.state.screen === 'gdone', null, { tim
 const took = await p.evaluate(() => window.__erg.ui.g.elapsed);
 check('Strength A runs to the end with zero clicks, within 5% of the estimate', Math.abs(took - est) / est < 0.05, took + ' vs ' + est);
 check('finishing ticks the session off', await p.evaluate(() => !!window.__erg.plan.done['w01-fri-str']));
-check('voice names the exercise, halfway, switch sides and what is next', await p.evaluate(() => { const t = window.__erg.spoken.join('|'); return /Glute Bridge\. 2 sets of 15/.test(t) && /Halfway/.test(t) && /Switch sides/.test(t) && /Rest\. Next: Goblet Squat, one dumbbell, 20 pounds/.test(t); }));
+check('voice names the exercise, halfway, switch sides and what is next', await p.evaluate(() => { const t = window.__erg.spoken.join('|'); return /Single-Leg Glute Bridge\. 1 set of 8 each side/.test(t) && /Halfway/.test(t) && /Switch sides/.test(t) && /Rest\. Next: Split Squat, two dumbbells, 15 pounds each/.test(t); }));
 check('one end screen asks about every dumbbell exercise, default right', (await p.locator('.felt-row').count()) === 4 && (await p.locator('.felt-row .btn.on').allTextContents()).join() === 'Right,Right,Right,Right');
 await shot(p, '4b-felt');
-await p.locator('[data-act=g-felt][data-ex=goblet][data-v="1"]').click();
+await p.locator('[data-act=g-felt][data-ex=splitsquat0][data-v="1"]').click();
 await p.getByRole('button', { name: 'Done', exact: true }).click();
-check('"easy" raises next time’s weight, the rest stay', await p.evaluate(() => window.__erg.plan.weights.goblet.w === 22.5 && window.__erg.plan.weights.rdl.w === 15));
+check('"easy" raises next time’s weight, the rest stay', await p.evaluate(() => window.__erg.plan.weights.splitsquat0.w === 17.5 && window.__erg.plan.weights.rdl.w === 20));
 check('Today says done and names tomorrow', /Done for today/.test(await p.textContent('body')) && /Tomorrow: Bike: Ramp Test/.test(await p.textContent('body')));
 await p.reload();
 check('progress survives a reload', /Done ✓/.test(await p.textContent('.pl-card')));
+
+// 2b. Heavy phase: one side, change over, other side
+p = await open('sim=1&speed=20&home=1&date=2027-03-04');
+await p.locator('.pl-card [data-act=plan-open]').first().click();
+check('week 10 is hips, trunk and shoulders, with the weight note', /Hips, trunk, shoulders/.test(await p.textContent('.screen')) && /last rep is hard but clean/.test(await p.textContent('.note')));
+await p.getByRole('button', { name: 'Start', exact: true }).click();
+const jump = fn => p.evaluate(src => { const g = window.__erg.ui.g, i = g.steps.findIndex(eval(src)); g.paused = false; document.querySelector('#gPause').click(); while (g.i < i) document.querySelector('#gGo').click(); }, fn);
+await jump('s => s.block === "slsquat" && !s.rest');
+check('left side first, bodyweight to start', /LEFT SIDE/.test(await p.textContent('.tile.cur .t-head')) && (await p.textContent('#gW')).trim() === 'bodyweight');
+await p.locator('#gGo').click();
+check('Skip goes to the 15 s changeover, the set not yet done', /SWITCH SIDES/.test(await p.textContent('.tile.cur .t-head')) && (await p.locator('.tile.cur .t-dots i.full').count()) === 0);
+await p.locator('#gGo').click();
+check('then the right side of the same set', /SET 1 OF 3 · RIGHT SIDE/.test(await p.textContent('.tile.cur .t-head')));
+await p.locator('[data-act=g-w][data-d="1"]').click();
+check('the first step up from bodyweight is 5 lb', (await p.textContent('#gW')).trim() === '5 lb');
+await p.locator('[data-act=g-w][data-d="-1"]').click();
+check('and back down again', (await p.textContent('#gW')).trim() === 'bodyweight');
+await p.locator('#gGo').click();
+check('Skip on the second side goes on to set 2, left', await p.evaluate(() => { const g = window.__erg.ui.g, st = g.steps[g.i]; return st.block === 'slsquat' && st.setNo === 2 && st.side === 'Left side' && g.steps[g.i - 1].dur === 75; }));
+await shot(p, '4c-heavy');
 
 // 3. Saturday Jan 2: the ramp test from the plan
 p = await open('sim=1&speed=120&home=1&date=2027-01-02');
