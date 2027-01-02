@@ -329,7 +329,7 @@
     ['ss3x12', 'end75'], ['thr3x10', 'end90'], ['ss2x20', 'end75'], ['rec45', 'end60'],
     ['thr4x8', 'end90'], ['vo2_5x3', 'tri703'], ['ou3x9', 'end90'], ['ramp', 'end60'],
     ['vo2_4x4', 'brick'], ['thr2x15', 'end90'], ['trisprint', 'tempo2x20'], ['end45', 'end60'],
-    ['vo2_5x3', 'end90'], ['ss3x8', 'trisprint']
+    ['vo2_5x3', 'rehearsal'], ['ss3x8', 'trisprint']
   ];
 
   // -------------------------------------------------------------------------
@@ -501,9 +501,9 @@
   // Steps for any non-bike session. prefs: {easyMph, weights}
   function guided(session, prefs) {
     const easy = (prefs && prefs.easyMph) || BASE_EASY;
-    if (session.type === 'run') return runSteps(session.spec, easy, { hips: session.hips });
-    if (session.type === 'strength') return strengthSteps(session.week - 1, session.which, prefs && prefs.weights);
-    if (session.type === 'swim') return swimSteps(session.sets);
+    if (session.type === 'run') return runSteps(session.spec, round1(easy - (session.off || 0)), { hips: session.hips });    // off: pace gate hold
+    if (session.type === 'strength') return strengthSteps(refOf(session), session.which, prefs && prefs.weights);
+    if (session.type === 'swim') return (session.open ? openWaterSteps(session) : swimSteps(session.sets)).concat(session.t1 ? [Object.assign({}, T1_STEP)] : []);
     if (session.type === 'race') return RACE_STEPS.map((r, i) => ({ t: 'check', head: 'RACE DAY', group: 'Step ' + (i + 1) + ' of ' + RACE_STEPS.length, title: r[0], sub: r[1] }));
     return [];
   }
@@ -514,6 +514,31 @@
     for (const s of steps) sec += s.t === 'timed' ? s.dur : 10;
     return Math.round(sec / 60);
   }
+
+  const refOf = s => (s.ref != null ? s.ref : s.week - 1);
+  // Open water instead of the pool (app weeks 21-23, Thursday). Same TIME as the pool session, not the distance.
+  function openWaterSteps(session) {
+    const min = minutesOf([], { type: 'swim', sets: session.sets });
+    const list = [
+      ['Check it is safe', 'Never alone: someone swimming with you, or watching from shore or a boat. Skip open water if it is below 60 F.'],
+      ['Bright cap on', 'A bright cap so boats and your buddy can see you.'],
+      ['Wetsuit check', 'Wear a wetsuit if the water is under 70 F. Practise taking it off when you get out.'],
+      ['3 deep-water starts', 'Start where you cannot stand, three times. Float, then swim off calmly.'],
+      ['Swim ' + min + ' minutes', 'Go by time, not distance: ' + min + ' minutes, the same as the pool session.'],
+      ['Sight as you go', 'Every 6 to 8 strokes, lift your eyes to something tall on shore.']
+    ];
+    return list.map((r, i) => ({ t: 'check', head: 'OPEN WATER', group: 'Step ' + (i + 1) + ' of ' + list.length, title: r[0], sub: r[1] }));
+  }
+  const T1_STEP = { t: 'check', head: 'T1 PRACTICE', group: 'Swim to bike', title: 'T1 walk-through',
+    sub: 'Wetsuit off (if you used one). Helmet on and fastened before you touch the bike. Run with the bike to the mount line.' };
+  const SIGHTING = [4, 25, 'sighting drill: lift your eyes forward every 6 strokes', 20];
+  // One more brick practice point each brick week from app week 19.
+  const PRACTICE = {
+    19: 'Practise: elastic laces, or shoes loosened before you start.',
+    20: 'Practise: put your race belt on while you are already moving.',
+    22: 'Practise: short quick steps for the first minute of the run.',
+    23: 'Practise all three: quick shoes, belt on the move, short quick steps.'
+  };
 
   // -------------------------------------------------------------------------
   // The 24 weeks
@@ -548,9 +573,15 @@
       const strength = (dow, which, blurb) => add(dow, { tag: which === 'C' ? 'core' : 'str', type: 'strength', which, blurb,
         title: which === 'B' && hasShoulders(ref) ? 'Strength B · Hips, trunk, shoulders' : STRENGTH[which].name });
       const swim = (dow, which, blurb) => {
-        const sets = SWIMS[ref][which];
-        add(dow, { tag: 'swim', type: 'swim', sets, title: 'Swim: ' + swimYards(sets) + ' yards',
-          blurb: (blurb ? blurb + ' ' : '') + 'Take the iPad or a screenshot to the pool. Tick each set as you finish it.' });
+        const sight = which === 'A' && w >= 19;
+        const sets = sight ? SWIMS[ref][which].concat([SIGHTING]) : SWIMS[ref][which];
+        const extra = { sets };
+        if (which === 'B' && w >= 22) extra.t1 = true;
+        if (which === 'B' && w >= 21 && w <= 23) extra.openWater = true;
+        if (sets.some(s => s[1] === 750)) extra.timed750 = true;
+        add(dow, Object.assign({ tag: 'swim', type: 'swim', title: 'Swim: ' + swimYards(sets) + ' yards',
+          blurb: (blurb ? blurb + ' ' : '') + (sight ? 'Includes a sighting drill. ' : '') + (extra.t1 ? 'Ends with a T1 (swim to bike) walk-through. ' : '') +
+            'Take the iPad or a screenshot to the pool. Tick each set as you finish it.' }, extra));
       };
       const light = LIGHT.includes(ref) ? 'Light week. ' : '';
       const sp = setsFor(ref).sets;
@@ -585,10 +616,12 @@
         const sat = wk(BIKES[ref][1]), br = BRICK[ref];
         const extra = { title: 'Long ride: ' + (sat ? sat.name : BIKES[ref][1]), blurb: (sat ? sat.desc : '') +
           (br ? ' Have your run shoes next to the bike: the brick run starts the moment you get off.' : '') };
-        if (ref === 21) { extra.title = 'Race rehearsal ride: 37.5 km'; extra.blurb = 'The 1.5× ride: 37.5 km (23.3 mi). Ride Endurance 90, or go outside if the roads are dry. Then the brick run.'; }
+        if (ref === 21) { extra.title = 'Race rehearsal ride'; extra.blurb = 'Ride your race numbers: 3 × 15 min at 90%, 90 minutes in all. Open Race plan to see the watts. Then the brick run.'; }
         bike(5, BIKES[ref][1], extra);
-        if (br) run(5, easyRun(br[0], br[1]), 'Brick run: ' + br[0] + ' min off the bike',
-          'Start within two minutes of finishing the ride. Short quick steps.' + (ref === 21 ? ' Practice the shoe change.' : ''), false, 'trun');
+        // the race rehearsal brick: first 10 minutes at the race-plan (steady) speed, same 20 minutes in all
+        if (br) run(5, ref === 21 ? [['s', 10, steadyBase(ref)], ['e', br[0] - 10, br[1]]] : easyRun(br[0], br[1]), 'Brick run: ' + br[0] + ' min off the bike',
+          'Start within two minutes of finishing the ride. Short quick steps.' + (ref === 21 ? ' First 10 minutes at your race speed.' : '') +
+          (PRACTICE[w] ? ' ' + PRACTICE[w] : ''), false, 'trun');
         strength(5, 'C', '2 rounds. Ten minutes while your legs are already tired, which is when the hips need to hold.');
         run(6, [{ kind: 'e', mi: LONG[ref], mph: E[ref] }], 'Long run: ' + LONG[ref] + ' mi',
           (ref === 17 ? 'First time at 4.7 mi (7.5 km): the 1.5× run. ' : '') + 'Easy the whole way. Pain that changes your stride: stop.', true);
@@ -601,6 +634,199 @@
   }
   // minutes of a run spec at the default pace
   const flatMin = spec => spec.reduce((a, it) => a + (Array.isArray(it) ? it[1] : Math.round(it.mi / it.mph * 60)), 0);
+
+  // -------------------------------------------------------------------------
+  // The plan that adapts. Pure: everything it needs is passed in. Dates are 'YYYY-MM-DD'.
+  // -------------------------------------------------------------------------
+  const isoOf = d => d.toISOString().slice(0, 10);                     // for the UTC-midnight dates of dateOf()
+  const isoLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const idxOfIso = iso => Math.round((Date.parse(iso + 'T00:00:00Z') - utc(START)) / DAY_MS);
+  const isoOfIdx = i => isoOf(new Date(utc(START) + i * DAY_MS));
+  const weekOfIso = iso => Math.max(1, Math.min(WEEKS_N, Math.floor(idxOfIso(iso) / 7) + 1));
+  const tagOf = s => s.id.slice(s.id.lastIndexOf('-') + 1);
+  const isBrick = s => s.type === 'run' && tagOf(s) === 'trun';
+  // What kind of run: 'brick' | 'long' | 'intervals' | 'steady' | 'easy'
+  function runType(s) {
+    if (isBrick(s)) return 'brick';
+    if (s.spec.some(x => !Array.isArray(x))) return 'long';
+    if (s.spec.some(x => x[0] === 'h')) return 'intervals';
+    return s.spec.some(x => x[0] === 's') ? 'steady' : 'easy';
+  }
+
+  // ---- how much a bike workout or session asks, only for comparing two of the same sport ----
+  function bikeLoad(steps) {                       // seconds x fraction of FTP squared
+    let sum = 0;
+    for (const s of steps) {
+      if (Array.isArray(s)) { const p = s[2] == null ? s[1] : (s[1] + s[2]) / 2; sum += s[0] * p * p; }
+      else if (s.reps) sum += s.reps * bikeLoad(s.steps);
+      else if (s.free) sum += s.free * 0.5 * 0.5;
+      else if (s.ramptest) sum += 1200 * 0.8 * 0.8;
+    }
+    return sum;
+  }
+  const bikeTop = steps => steps.reduce((m, s) => Math.max(m, Array.isArray(s) ? Math.max(s[1], s[2] || 0) : s.reps ? bikeTop(s.steps) : s.ramptest ? 2 : s.free && s.grade >= 2 ? 1 : 0), 0);
+  const runMiles = spec => spec.reduce((a, x) => a + (Array.isArray(x) ? x[1] * x[2] / 60 : x.mi), 0);
+  function loadOfSession(s, workouts) {
+    if (s.type === 'bike') { const d = (workouts || []).find(x => x.id === s.workoutId); return d ? bikeLoad(d.steps) : 0; }
+    if (s.type === 'run') return runMiles(s.spec);
+    if (s.type === 'strength') return secondsOf(strengthSteps(refOf(s), s.which, {}));
+    return 0;
+  }
+  // Hard days: interval or steady runs, the long run, hard rides, the Saturday long ride, heavy Strength A, the race.
+  function isHard(s, workouts) {
+    if (s.type === 'race') return true;
+    if (s.type === 'run') { const t = runType(s); return t === 'long' || t === 'intervals' || t === 'steady'; }
+    if (s.type === 'strength') return s.which === 'A' && refOf(s) >= HEAVY_FROM && refOf(s) <= TAPER;
+    if (s.type === 'bike') {
+      if (s.dow === 5 && s.week >= 2 && s.week < WEEKS_N) return true;
+      const d = (workouts || []).find(x => x.id === s.workoutId);
+      return !!d && bikeTop(d.steps) >= 0.85;
+    }
+    return false;
+  }
+
+  // ---- missed and moved sessions. st = {moves: {id: date}, skipped: {id: true}, done: {id: ...}} ----
+  const dateFor = (s, st) => (st.moves && st.moves[s.id]) || isoOf(dateOf(s.week, s.dow));
+  const sessionsOn = (weeks, iso, st) => weeks.flatMap(w => w.days.flat()).filter(s => dateFor(s, st) === iso && !(st.skipped && st.skipped[s.id]));
+  // Sessions dated earlier in this calendar week that are neither done nor skipped.
+  function missed(weeks, todayIso, st) {
+    const i = idxOfIso(todayIso);
+    if (i < 0 || i >= WEEKS_N * 7) return [];
+    const out = [];
+    for (let k = i - (i % 7); k < i; k++) for (const s of sessionsOn(weeks, isoOfIdx(k), st)) if (!(st.done && st.done[s.id]) && s.type !== 'race') out.push(s);
+    return out;
+  }
+  // The day to offer for a missed session: today; tomorrow if it is hard and today already has a hard one; else null.
+  function offerDay(weeks, s, todayIso, st, workouts) {
+    if (!isHard(s, workouts)) return todayIso;
+    const i = idxOfIso(todayIso);
+    for (let k = i; k <= i + 1 && k < WEEKS_N * 7; k++) {
+      const iso = isoOfIdx(k);
+      if (!sessionsOn(weeks, iso, st).some(x => x.id !== s.id && isHard(x, workouts))) return iso;
+    }
+    return null;
+  }
+
+  // ---- time away ----
+  const FIRST_DAY = '2027-01-01';
+  /* days = days since the last completed session, week = this app week, lastWeek = the week of that session.
+   * null under 7 days. Otherwise {days, kind: 'repeat' | 'back' | 'note', remap: {week: sourceWeek}, src}.
+   * 7-13 days: this week repeats the load of the week you last trained. 14+: this week goes back at least two
+   * weeks, then the gap closes over the next two. From app week 22 there is no remap. Taper and race week never move. */
+  function timeAway(days, week, lastWeek) {
+    if (!(days >= 7)) return null;
+    const out = { days, kind: 'note', remap: {}, src: null };
+    if (week >= 22) return out;
+    if (days < 14) {
+      const src = Math.max(2, Math.min(lastWeek, week - 1));
+      if (src < week) { out.remap[week] = src; out.kind = 'repeat'; out.src = src; }
+      return out;
+    }
+    const src = Math.max(2, Math.min(week - 2, lastWeek)), lag = week - src;
+    if (lag <= 0) return out;
+    [lag, Math.round(2 * lag / 3), Math.round(lag / 3)].forEach((back, k) => { if (back > 0 && week + k <= 22) out.remap[week + k] = week + k - back; });
+    out.kind = 'back'; out.src = src;
+    return out;
+  }
+
+  // ---- the easy pace gate ----
+  const STEP_WEEKS = E.map((v, ref) => (ref && v > E[ref - 1] ? ref + 1 : 0)).filter(Boolean);     // app weeks 6, 10, 14, 18
+  const stepsAt = ref => STEP_WEEKS.filter(w => w <= ref + 1).length;
+  const gateStart = () => ({ upto: 0, released: 0, lag: 0, held: false, log: [] });
+  // input = {feels: feel of the last two runs, drift: last long run's drift or null}; held = this step already waited once
+  function gateDecide(input, held) {
+    const d = input.drift == null || !isFinite(input.drift) ? null : input.drift;
+    if ((input.feels || []).slice(-2).includes('hard')) return { step: false, code: 'hard', drift: d };
+    if (d != null && d > 7) return { step: false, code: 'drift', drift: d };
+    if (d == null) return { step: true, code: 'nodata', drift: d };
+    if (d <= 5) return { step: true, code: 'ok', drift: d };
+    return held ? { step: true, code: 'waited', drift: d } : { step: false, code: 'mid', drift: d };
+  }
+  function gateInput(runs, beforeIso) {
+    const past = (runs || []).filter(r => r.day < beforeIso).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.startedAt || 0) - (b.startedAt || 0)));
+    const long = past.filter(r => r.runType === 'long').pop();
+    return { feels: past.slice(-2).map(r => r.feel || null), drift: long && long.drift != null ? long.drift : null };
+  }
+  // Decide every week not yet decided, up to `week`. At most one step a week; each hold pushes later steps a week.
+  function gateAdvance(state, week, runs) {
+    const g = Object.assign(gateStart(), state, { log: ((state && state.log) || []).slice() });
+    for (let w = g.upto + 1; w <= week; w++) {
+      if (g.released < STEP_WEEKS.length && w >= STEP_WEEKS[g.released] + g.lag) {
+        const d = gateDecide(gateInput(runs, isoOf(dateOf(w, 0))), g.held);
+        if (d.step) { g.released++; g.held = false; } else { g.lag++; g.held = true; }
+        g.log.push({ week: w, step: d.step, code: d.code, drift: d.drift });
+      }
+      g.upto = w;
+    }
+    return g;
+  }
+  // Steps in force in a week: those released, plus (looking ahead) the ones due by then.
+  function gateSteps(g, week) {
+    if (!g) return stepsAt(week - 1);
+    let n = g.released;
+    while (week > g.upto && n < STEP_WEEKS.length && STEP_WEEKS[n] + g.lag <= week) n++;
+    return n;
+  }
+  // mph to take off a run whose speeds were written for reference week `ref`, shown in app week `week`
+  const gateOffset = (g, week, ref) => round1(Math.max(0, stepsAt(ref) - gateSteps(g, week)) * 0.2);
+  // The person moved the easy pace by hand: every hold is cleared.
+  function gateOverride(g, week) {
+    const out = gateAdvance(g, week, []);
+    out.released = stepsAt(week - 1); out.lag = 0; out.held = false; out.log = out.log.filter(x => x.week !== week);
+    return out;
+  }
+  const easyPace = (g, week, srcRef, easyMph) => round1(E[srcRef] - gateOffset(g, week, srcRef) + (easyMph - BASE_EASY));
+  // One plain sentence for a gate decision. pace = the easy pace that week.
+  function gateText(entry, pace) {
+    const p = pace.toFixed(1), d = entry.drift == null ? '' : Math.round(entry.drift * 10) / 10 + '%';
+    if (entry.code === 'hard') return 'Easy pace stays at ' + p + ' this week: one of your last two runs felt Hard.';
+    if (entry.code === 'drift') return 'Easy pace stays at ' + p + ' this week: your last long run’s heart rate drifted ' + d + '.';
+    if (entry.code === 'mid') return 'Easy pace stays at ' + p + ' for one more week: your last long run’s heart rate drifted ' + d + '.';
+    if (entry.code === 'ok') return 'Easy pace goes up to ' + p + ' this week: no recent run felt Hard and your long run’s heart rate drifted ' + d + '.';
+    if (entry.code === 'waited') return 'Easy pace goes up to ' + p + ' this week: it waited a week, and no recent run felt Hard.';
+    return 'Easy pace goes up to ' + p + ' this week: no recent run felt Hard and there is no long run heart rate to check.';
+  }
+  // The speed (for easy pace 5.0) of the latest 20 to 25 minute steady run at or before a reference week.
+  function steadyBase(ref) {
+    let mph = null;
+    for (let r = 1; r <= ref && r < TUE.length; r++) for (const x of TUE[r][1]) if (x[0] === 's' && x[1] >= 20) mph = x[2];
+    return mph == null ? 6.2 : mph;                      // before the first steady run: that first run's speed
+  }
+  const steadyMph = (g, week, easyMph) => { const ref = week - 1; return round1(steadyBase(ref) - gateOffset(g, week, ref) + (easyMph - BASE_EASY)); };
+
+  // ---- the weeks as they stand: time-away remap, pace holds, open-water choice ----
+  const copyOf = (cur, src) => {
+    const out = Object.assign({}, src, { id: cur.id, week: cur.week, dow: cur.dow, ref: src.week - 1, easedFrom: src.week });
+    out.blurb = 'Easing back in: this is week ' + src.week + '’s session. ' + src.blurb;
+    return out;
+  };
+  function easedSession(base, cur, srcWeek, workouts) {
+    if (cur.week === 22 && cur.dow === 5 && (cur.type === 'bike' || isBrick(cur))) return cur;      // the race rehearsal stays
+    for (let w = srcWeek; w >= 2 && w >= srcWeek - 1; w--) {
+      const src = base[w - 1].days[cur.dow].find(s => s.type === cur.type && tagOf(s) === tagOf(cur));
+      if (isBrick(cur)) {                                // never longer or faster than this week's brick
+        const mins = Math.min(flatMin(cur.spec), src ? flatMin(src.spec) : 10);
+        const mph = Math.min(E[w - 1], src ? src.spec[0][2] : E[w - 1]);
+        return Object.assign({}, cur, { spec: easyRun(mins, mph), ref: w - 1, easedFrom: w, title: 'Brick run: ' + mins + ' min off the bike',
+          blurb: 'Easing back in: a shorter, gentler brick. Start within two minutes of finishing the ride.' });
+      }
+      if (!src || (src.type === 'bike' && src.workoutId === 'ramp')) continue;
+      return loadOfSession(src, workouts) <= loadOfSession(cur, workouts) ? copyOf(cur, src) : cur;
+    }
+    return cur;
+  }
+  // o = {remap, gate, openWater: {id: true}, workouts}
+  function adapt(base, o) {
+    const remap = (o && o.remap) || {};
+    return base.map(w => Object.assign({}, w, { days: w.days.map(list => list.map(cur => {
+      let s = cur;
+      const src = remap[w.n];
+      if (src && src < w.n && w.n <= 22 && (s.type === 'run' || s.type === 'bike' || s.type === 'strength')) s = easedSession(base, s, src, o.workouts);
+      if (s.type === 'run') { const off = o && o.gate ? gateOffset(o.gate, w.n, refOf(s)) : 0; if (off) s = Object.assign({}, s, { off }); }
+      if (s.openWater && o && o.openWater && o.openWater[s.id]) s = Object.assign({}, s, { open: true });
+      return s;
+    })) }));
+  }
 
   // -------------------------------------------------------------------------
   // Calendar file (.ics): one all-day event per training day.
@@ -625,7 +851,9 @@
   }
 
   const PLAN = { START, RACE, WEEKS_N, DOW, NOTCHES, EX, KIND, STRENGTH, SWIMS, E, TUE, LONG, BRICK, BIKES, LIGHT, PHASES, HIP_RESET, HEAVY_NOTE, routine, hasShoulders, loadOf, weightOf, BASE_EASY, APP_URL,
-    dayIndex, where, dateOf, daysToRace, nudge, shifted, setsFor, guided, minutesOf, secondsOf, blocks, equipment, buildWeeks, phaseOf, isRecovery, swimYards, flatMin, ics };
+    dayIndex, where, dateOf, daysToRace, nudge, shifted, setsFor, guided, minutesOf, secondsOf, blocks, equipment, buildWeeks, phaseOf, isRecovery, swimYards, flatMin, ics,
+    FIRST_DAY, STEP_WEEKS, isoOf, isoLocal, idxOfIso, isoOfIdx, weekOfIso, refOf, runType, isBrick, isHard, dateFor, sessionsOn, missed, offerDay, timeAway,
+    gateStart, gateDecide, gateInput, gateAdvance, gateSteps, gateOffset, gateOverride, gateText, easyPace, steadyBase, steadyMph, adapt };
   root.PLAN = PLAN;
   if (typeof module !== 'undefined' && module.exports) module.exports = PLAN;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
