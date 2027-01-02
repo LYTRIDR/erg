@@ -288,6 +288,20 @@ const WORKOUTS = [
     ]
   },
   {
+    id: "rehearsal", name: "Race rehearsal ride", cat: "tri",
+    desc: "Ninety minutes. Ten to warm up, three fifteen-minute blocks at 90% (your race effort) with three easy between, then steady at 65% and five easy. Drink and eat as you will on race day. Then the brick run.",
+    steps: [
+      [600, 0.50, 0.75],
+      [900, 0.90, null, "race effort, first of three"],
+      [180, 0.55],
+      [900, 0.90, null, "race effort, second of three"],
+      [180, 0.55],
+      [900, 0.90, null, "race effort, last one"],
+      [1440, 0.65, null, "settle to steady"],
+      [300, 0.50]
+    ]
+  },
+  {
     id: "brick", name: "Brick Prep 45", cat: "tri",
     desc: "Fifteen at 70%, twenty at 85%, five at 95%, five easy. Then get off and run. Legs will feel like someone else's for the first mile; that's the point.",
     steps: [
