@@ -72,8 +72,17 @@ function profileSVG(segments, o) {
 }
 
 // ---- Connect ----
+const tmToggle = () => {
+  if (!state.treadmill || !state.treadmill.canSetSpeed) return '';
+  const on = state.settings.tmControl;
+  return '<button class="btn wide' + (on ? ' on' : '') + '" data-act="toggle" data-k="tmControl" aria-pressed="' + on + '" style="justify-content:space-between">' +
+    '<span>Let the app set treadmill speed</span><b>' + (on ? 'On' : 'Off') + '</b></button>' +
+    '<div class="muted">When on, a run shows a “Set speed” button at each block. The belt changes only when you tap it. The app never starts or stops the belt.</div>';
+};
 function viewConnect() {
-  const t = state.trainer;
+  const t = state.trainer, tm = state.treadmill;
+  const ps = ui.planSession && findSession(ui.planSession);
+  const back = ps ? (ps.type === 'bike' ? 'preview' : 'session') : HOME;
   const note = !HAS_BT && !SIM
     ? '<div class="note">This browser can’t do Bluetooth. On iPad use the free Bluefy browser; on a computer use Chrome or Edge.</div>' : '';
   return '<div class="screen stack"><h1>ERG</h1>' +
@@ -81,10 +90,13 @@ function viewConnect() {
     (SIM ? '<button class="btn big primary" data-act="demo">Demo trainer</button>' : '') +
     '<button class="btn big' + (SIM ? '' : ' primary') + '" data-act="connect-trainer"' + (HAS_BT ? '' : ' disabled') + '>Connect Trainer</button>' +
     '<button class="btn wide" data-act="connect-hrm"' + (HAS_BT ? '' : ' disabled') + '>Connect Heart Rate (optional)</button>' +
+    (SIM ? '<button class="btn wide" data-act="demo-treadmill">Demo treadmill</button>' : '') +
+    '<button class="btn wide" data-act="connect-treadmill"' + (HAS_BT ? '' : ' disabled') + '>Connect Treadmill (optional)</button>' +
     '<div class="status" id="status">' + esc(state.status) + '</div>' +
     (t ? '<div class="panel"><b>Trainer:</b> <span id="trainerName">' + esc(t.name) + '</span>' +
          (state.hrm ? '<br><b>Heart rate:</b> ' + esc(state.hrm.name) : '') + '</div>' : '') +
-    '<button class="btn wide primary" data-act="go" data-to="' + (ui.planSession ? 'preview' : HOME) + '">Continue</button></div>';
+    (tm ? '<div class="panel stack"><div><b>Treadmill:</b> <span id="treadmillName">' + esc(tm.name) + '</span></div>' + (state.status === treadmillLine(tm) ? '' : '<div id="treadmillLine">' + esc(treadmillLine(tm)) + '</div>') + tmToggle() + '</div>' : '') +
+    '<button class="btn wide primary" data-act="go" data-to="' + back + '">Continue</button></div>';
 }
 
 // ---- Library ----
@@ -92,7 +104,7 @@ const DUR_CHIPS = [['le30', '≤30'], ['45', '45'], ['60', '60'], ['75', '75+']]
 const durBucket = sec => { const m = sec / 60; return m <= 30 ? 'le30' : m <= 52 ? '45' : m <= 67 ? '60' : '75'; };
 const isRampWk = w => FLAT[w.id].kind === 'ramp';
 function suggestedId() {
-  const hist = ui.history, s = state.ftpSource;
+  const hist = ui.history.filter(h => h.kind !== 'run'), s = state.ftpSource;
   const dates = hist.filter(h => h.cat === 'test').map(h => h.startedAt);
   if (s && (s.kind === 'ramp' || s.kind === '20min')) dates.push(s.date);
   return C.suggestWorkoutId({ ftp: state.ftp, lastTestAt: dates.length ? Math.max(...dates) : null,
@@ -299,9 +311,29 @@ function powerChart(rec, samples) {
     '<text x="' + (W - 12) + '" y="42" fill="#8a94a0" font-size="15" text-anchor="end">target</text></svg>';
 }
 
+function runChart(samples) {                       // target (dashed) against actual belt speed
+  if (!samples.length) return '';
+  const W = 1000, H = 240, n = samples.length, top = Math.ceil(Math.max(...samples.map(s => Math.max(s.target || 0, s.mph || 0))) + 1);
+  const pts = key => samples.map((s, i) => (s[key] == null ? null : (i / Math.max(1, n - 1) * W).toFixed(1) + ',' + (H - s[key] / top * H).toFixed(1))).filter(Boolean).join(' ');
+  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Speed against target">' +
+    '<polyline fill="none" stroke="#8a94a0" stroke-width="3" stroke-dasharray="8 8" points="' + pts('target') + '"/>' +
+    '<polyline fill="none" stroke="var(--z3)" stroke-width="4" points="' + pts('mph') + '"/></svg>';
+}
+function viewRunSummary(S) {
+  const rec = S.rec, m = rec.m;
+  const cells = [['Duration', fmtClock(rec.duration)], ['Distance', miles(rec.dist) + ' mi' + (rec.est ? ' est.' : '')],
+    ['Avg target', m.avgTarget.toFixed(1) + ' mph'], ['Avg belt', m.avgMph == null ? '—' : m.avgMph.toFixed(1) + ' mph'], ['Avg HR', show(m.avgHr, ' bpm')], ['Max HR', show(m.maxHr, ' bpm')]]
+    .map(c => '<div class="stat"><small>' + c[0] + '</small><b>' + c[1] + '</b></div>').join('');
+  return '<div class="screen stack"><div><h1>' + esc(rec.name) + '</h1><div class="muted">' + fmtDateTime(rec.startedAt) + '</div></div>' +
+    '<div class="stats">' + cells + '</div>' + runChart(S.samples) +
+    '<div class="row"><button class="btn wide" data-act="export">Export TCX</button>' +
+    '<button class="btn danger wide' + (ui.armed === 'delete' ? ' armed' : '') + '" data-act="delete">' + (ui.armed === 'delete' ? 'Tap again to delete this run' : 'Delete') + '</button>' +
+    '<button class="btn wide" data-act="go" data-to="history">Back</button></div></div>';
+}
 function viewSummary() {
   const S = state.summary;
   if (!S) return '<div class="screen"><button class="btn" data-act="go" data-to="library">Library</button></div>';
+  if (S.rec.kind === 'run') return viewRunSummary(S);
   const rec = S.rec, m = rec.m, p = S.proposal;
   const num = (v, unit, d) => (v == null ? '—' : (d ? v.toFixed(d) : Math.round(v)) + (unit || ''));
   const cells = [
@@ -332,8 +364,8 @@ function viewSummary() {
 function viewHistory() {
   const rows = ui.history.map(h =>
     '<button class="item" data-act="open-ride" data-id="' + h.id + '"><span><b>' + esc(h.name) + '</b><br><small class="muted">' + fmtDateTime(h.startedAt) +
-    '</small></span><span class="muted" style="text-align:right">' + fmtClock(h.duration) + ' · NP ' + show(h.m.np) + ' · TSS ' +
-    (h.m.tss == null ? '—' : Math.round(h.m.tss)) + '</span></button>').join('');
+    '</small></span><span class="muted" style="text-align:right">' + fmtClock(h.duration) + (h.kind === 'run' ? ' · ' + miles(h.dist) + ' mi' + (h.est ? ' est.' : '')
+      : ' · NP ' + show(h.m.np) + ' · TSS ' + (h.m.tss == null ? '—' : Math.round(h.m.tss))) + '</span></button>').join('');
   return '<div class="screen"><div class="topbar"><button class="btn small" data-act="go" data-to="library">‹ Library</button><h2>History</h2></div>' +
     '<div class="list">' + (rows || '<p class="muted">No rides yet. Finish one and it shows up here.</p>') + '</div></div>';
 }
@@ -363,7 +395,7 @@ function viewSettings() {
     '<div class="val" id="ftpVal">' + (state.ftp || '—') + '</div>' +
     [1, 10].map(d => '<button class="btn" data-act="ftp-step" data-d="' + d + '">+' + d + '</button>').join('') +
     '</div><div class="muted">' + esc(ftpLine()) + '</div></div>' +
-    tog('voice', 'Voice prompts') + tog('beeps', 'Beeps before hard intervals') + tog('autoEase', 'Auto-ease when cadence drops') + tog('keepAwake', 'Keep the screen awake') +
+    tmToggle() + tog('voice', 'Voice prompts') + tog('beeps', 'Beeps before hard intervals') + tog('autoEase', 'Auto-ease when cadence drops') + tog('keepAwake', 'Keep the screen awake') +
     '<button class="btn danger wide' + (ui.armed === 'clear' ? ' armed' : '') + '" data-act="clear">' +
     (ui.armed === 'clear' ? 'Tap again to delete every ride' : 'Clear ride history') + '</button></div>';
 }
@@ -372,7 +404,7 @@ function viewSettings() {
 async function exportTcx() {
   const S = state.summary;
   if (!S) return;
-  const ride = { startedAt: S.rec.startedAt, name: S.rec.name, duration: S.rec.duration, samples: S.samples };
+  const ride = { startedAt: S.rec.startedAt, name: S.rec.name, duration: S.rec.duration, samples: S.samples, sport: S.rec.kind === 'run' ? 'run' : 'bike' };
   const xml = C.toTCX(ride), name = C.tcxFilename(ride), mime = 'application/vnd.garmin.tcx+xml';
   try {
     const file = new File([xml], name, { type: mime });
