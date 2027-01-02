@@ -148,6 +148,7 @@
         [[q.K, 5.9], [along(q.K, q.A, 0.3, q.sf, -1.7), 6], [along(q.K, q.A, 0.65, q.sf, -0.6), 4.6], [q.A, 3.7]]];
       const over = F.crossed === s;                          // a leg laid across the other one: its shin and foot are drawn on top, its thigh behind
       put('leg' + s, 'skin' + far, over ? [limb[0]] : limb, zl);
+      if (over) limb[1][0] = [q.K, 7.2];                       // the knee that points at us, drawn a little larger
       if (over) put('shin' + s, 'skin' + far, [limb[1]], zl + 0.1);
       flush('leg' + s, zl + 0.1);
       const w = unit(cross(q.toe, q.dn)), ball = add(add(q.A, q.toe, BALL[0]), q.dn, 3.3), toes = add(add(ball, q.dn, 0.7), q.tip, 5.5);
@@ -301,10 +302,10 @@
       p: [-78, -5, 78, -5].map((a, i) => { const z = [0.25, 0.5, 0.1, -0.45][i], c = Math.cos(a * RAD), s = Math.sin(a * RAD); return pose(FRONT, twoF({ d: [[-c, s, z], [-c, s, z]] })); }) },
     hipflexor: { must: 'half-kneeling side-on, back knee on the floor, front foot flat, tall chest, hips shift forward', work: ['hipflex:R', 'quads:R'], far: 'L', cam: [16, 9], mat: [-56, 66], hold: 1.6, arrow: [[-58, 58, 0], [-38, 58, 0]],
       p: [pose({ P: [-3, 42.6, 0], t: 88, R: { d: [275, 181], toe: 184 }, L: { g: [33, -9] } }, HIPS), pose({ P: [11, 41.5, 0], t: 94, R: { d: [253, 181], toe: 184 }, L: { g: [33, -9] } }, HIPS)] },
-    figure4: { must: 'on the back, face up, head on the floor; left ankle rests across the right thigh just above the knee with that shin level, both hands clasped behind the right thigh pull it toward the chest', work: ['glutes:L'], far: 'L', farArm: 'L', crossed: 'L', cam: [44, 11], mat: [-76, 50], hold: 1.6, z: { SL: 60, LR: 10, AR: 30 },
-      p: [[50, -71, [0.43, 0.44, -0.79], 0], [108, 0, [-0.38, 0.43, -0.82], 84]].map(([a, b, kn, toe]) => { const k = [37 * Math.cos(a * RAD), 12 + 37 * Math.sin(a * RAD), 8.6], f = [-Math.sin(a * RAD), Math.cos(a * RAD), 0], on = t => add(mix([0, 12, 8.6], k, t), f, 11), back = add(mix([0, 12, 8.6], k, 0.55), f, -9);
-        return pose(SUPINE, { S: [-43, 12, 0], h: 178, R: { d: [a, b], toe }, L: { a: add(on(0.76), [0, 0, 4]), toe: [-0.2, 0.9, 0.5], k: kn },
-          r: { h: add(back, [0, 0, 7]), k: [0, -0.5, 1], hd: [0.2, 0.2, -1], fist: true }, l: { h: add(back, [0, 0, -7]), k: [0, -0.5, -1], hd: [0.2, 0.2, 1], fist: true } }); }) },
+    figure4: { must: 'side view, on the back, face up, head and shoulders on the floor; near ankle rests across the far thigh just above the knee, near knee points out toward the viewer, so the near shin crosses in front of the far thigh; hands clasped behind the far thigh lift that foot off the floor and draw the thigh in', work: ['glutes:R'], far: 'L', crossed: 'R', cam: [0, 10], mat: [-76, 52], hold: 1.6, z: { SR: 80, LR: 40, AR: 20, AL: 10 },
+      p: [[54, -73, 0, 0.76, 8, [1, 0.25, 0.3]], [106, 15, 99, 0.68, 8.5, [1, -0.85, 0.35]]].map(([a, b, toe, t, off, kn]) => { const f = [-Math.sin(a * RAD), Math.cos(a * RAD), 0], on = (t, o, z) => add([37 * t * Math.cos(a * RAD), 12 + 37 * t * Math.sin(a * RAD), z - 8.6], f, o);
+        return pose(SUPINE, { S: [-43, 12, 0], h: 180, L: { d: [a, b], toe }, R: { a: on(t, off, 6), toe: [-0.45, 0.85, 0.1], k: kn },
+          r: { h: on(0.4, a > 90 ? 4.5 : 0.5, 13), k: [0, -0.6, 1], hd: [0.7, 0.5, -0.5], fist: true }, l: { h: on(0.42, -7, -5), k: [0, -0.5, -1], hd: [0.5, 0.3, 0.8], fist: true } }); }) },
 
     // ---- more strength moves ----
     bkcalf: { must: 'standing side-on on one leg with that knee bent the whole time, forefoot on a low step, heel drops below the step then rises; dumbbell in one hand, the other on a wall', work: ['soleus:R'], far: 'L', cam: [18, 8], db: [DB2[1]], box: [STEP, wall(52, 146)], arrow: [[-52, 10, 9], [-52, 34, 9]],
