@@ -1,6 +1,6 @@
-// ERG app, part 2 of 4: the ride screens (connect, library, preview, ride, summary, history, settings).
+// ERG app, part 2 of 5: the ride screens (connect, library, preview, ride, summary, history, settings).
 // The four parts are plain scripts loaded in order by index.html and share one top-level scope
-// (app.js, views.js, plan-ui.js, main.js). Split only to keep each file small.
+// (app.js, views.js, plan-ui.js, coach-ui.js, main.js). Split only to keep each file small.
 'use strict';
 
 // ---------------------------------------------------------------------------
@@ -48,7 +48,7 @@ function renderSheet() {
       [1, 10].map(d => '<button class="btn" data-act="hand" data-d="' + d + '">+' + d + '</button>').join('') + '</div>' +
       '<button class="btn primary wide" data-act="sheet-use">Use ' + ui.handFtp + '</button>' +
       '<button class="btn link wide" data-act="sheet-close">Cancel</button></div>';
-  }
+  } else if (ui.sheet === 'away') h = awaySheet();
   el.innerHTML = '<div class="box">' + h + '</div>';
   el.hidden = false;
 }
@@ -153,7 +153,7 @@ function viewPreview() {
   return '<div class="screen stack"><div class="topbar">' + (inPlan ? '<button class="btn small" data-act="plan-home">‹ Today</button>'
     : '<button class="btn small" data-act="go" data-to="library">‹ Library</button>') +
     '<span class="muted">' + esc(ftpLine()) + '</span></div>' +
-    (inPlan ? '<div class="note">' + esc(fmtPlanDay(P.dateOf(ps.week, ps.dow)) + ' · week ' + ps.week + '. ' + (ps.blurb !== w.desc ? ps.blurb : 'Today’s ride from your plan.')) + '</div>' : '') +
+    (inPlan ? '<div class="note">' + esc(planDateText(ps) + ' · week ' + ps.week + '. ' + (ps.blurb !== w.desc ? ps.blurb : 'Today’s ride from your plan.')) + '</div>' : '') +
     '<div><h1>' + esc(w.name) + '</h1><div class="row muted" style="font-size:22px"><span><b style="color:var(--text)">' +
     (ramp ? '15–25 min' : fmtHM(f.duration)) + '</b></span>' +
     (ramp ? '' : '<span>IF <b style="color:var(--text)">' + (state.ftp ? f.ifEstimate.toFixed(2) : '—') + '</b></span><span>TSS <b style="color:var(--text)">' +
@@ -166,7 +166,7 @@ function viewPreview() {
 function viewRide() {
   return '<section class="ride" id="ride">' +
     '<div class="r-top"><span class="name" id="rName"></span><span class="clock" id="rClock"></span><span class="badge" id="rBadge"></span></div>' +
-    '<div class="r-main"><div class="r-card"><div class="lbl">TARGET</div><div class="num" id="vT">—</div></div>' +
+    '<div class="r-main"><div class="r-card"><div class="lbl" id="lT">TARGET</div><div class="num" id="vT">—</div></div>' +
     // Dial: outer ring = power (the white line at the top is the target, the ring is full scale at 2x target),
     // inner ring = cadence (0-120 rpm, the brighter stretch of track is 80-100).
     '<div class="r-card dial"><svg id="dial" viewBox="0 0 400 400" role="img" aria-label="Power and cadence dial">' +
@@ -182,10 +182,11 @@ function viewRide() {
     '<div class="quiet"><span class="lbl">DISTANCE</span><span id="vD">0.00</span> <small>mi</small></div></div>' +
     '<div class="r-int"><div class="t" id="vS">0:00</div><div class="n" id="vN"></div></div>' +
     '<div class="r-prof" id="rProf"></div>' +
-    '<div class="r-btns"><button class="btn" id="bPause" data-act="pause">Pause</button>' +
+    '<div class="r-btns" id="rBtns"><button class="btn" id="bPause" data-act="pause">Pause</button>' +
     '<button class="btn" id="bSkip" data-act="skip">Skip</button>' +
     '<button class="btn" id="bM" data-act="scale" data-d="-0.05">−5%</button>' +
     '<button class="btn" id="bP" data-act="scale" data-d="0.05">+5%</button>' +
+    '<button class="btn" id="bErg" data-act="erg">ERG On</button>' +
     '<button class="btn" id="bEnd" data-act="end">End</button></div>' +
     '<div class="r-note note" id="rNote" hidden><span>Set Auto-Lock to Never in iPad Settings so the screen stays on</span>' +
     '<button class="btn small" data-act="dismiss-note">OK</button></div></section>';
@@ -217,7 +218,10 @@ function updateRide() {
   setText('rClock', fmtClock(Math.floor(r.elapsed)) + (isRamp ? '' : ' / ' + fmtClock(r.duration)));
   const badge = $('rBadge');
   badge.hidden = isRamp;
-  setText('rBadge', isFree ? 'Grade ' + r.grade.toFixed(1) + '%' : Math.round(r.scale * 100) + '%');
+  const grades = isFree || !r.erg;                        // the two middle buttons change the grade
+  setText('rBadge', !r.erg ? 'ERG Off · Grade ' + r.grade.toFixed(1) + '%' : isFree ? 'Grade ' + r.grade.toFixed(1) + '%' : Math.round(r.scale * 100) + '%');
+  badge.classList.toggle('off', !r.erg);
+  setText('lT', r.erg || isFree ? 'TARGET' : 'TARGET · USE YOUR GEARS');
   setText('vT', target == null ? '—' : target); $('vT').style.color = zoneCol;
   setText('vP', p == null ? '—' : Math.round(p)); $('vP').style.fill = near ? zoneCol : 'var(--text)';
   const cad = ageOf(L.lastDataAt) <= 3 && L.cadence != null ? L.cadence : null;
@@ -252,9 +256,12 @@ function updateRide() {
   $('bSkip').disabled = !isRamp && seg.idx >= r.segments.length - 1;
   const bm = $('bM'), bp = $('bP');
   bm.style.visibility = bp.style.visibility = isRamp ? 'hidden' : 'visible';
-  bm.dataset.act = bp.dataset.act = isFree ? 'grade' : 'scale';
-  bm.dataset.d = isFree ? '-0.5' : '-0.05'; bp.dataset.d = isFree ? '0.5' : '0.05';
-  setText('bM', isFree ? 'Grade −0.5' : '−5%'); setText('bP', isFree ? 'Grade +0.5' : '+5%');
+  bm.dataset.act = bp.dataset.act = grades ? 'grade' : 'scale';
+  bm.dataset.d = grades ? '-0.5' : '-0.05'; bp.dataset.d = grades ? '0.5' : '0.05';
+  setText('bM', grades ? 'Grade −0.5' : '−5%'); setText('bP', grades ? 'Grade +0.5' : '+5%');
+  const be = $('bErg'), noErg = isRamp || r.kind === 'free';
+  be.hidden = noErg; be.classList.toggle('ergoff', !r.erg); setText('bErg', r.erg ? 'ERG On' : 'ERG Off');
+  $('rBtns').classList.toggle('six', !noErg);
   setText('bEnd', ui.armed === 'end' ? 'End ride?' : 'End'); $('bEnd').classList.toggle('armed', ui.armed === 'end');
   $('rNote').hidden = !(ui.noWake && !ui.noteDismissed && state.settings.keepAwake);
 
@@ -325,7 +332,8 @@ function viewRunSummary(S) {
     ['Avg target', m.avgTarget.toFixed(1) + ' mph'], ['Avg belt', m.avgMph == null ? '—' : m.avgMph.toFixed(1) + ' mph'], ['Avg HR', show(m.avgHr, ' bpm')], ['Max HR', show(m.maxHr, ' bpm')]]
     .map(c => '<div class="stat"><small>' + c[0] + '</small><b>' + c[1] + '</b></div>').join('');
   return '<div class="screen stack"><div><h1>' + esc(rec.name) + '</h1><div class="muted">' + fmtDateTime(rec.startedAt) + '</div></div>' +
-    '<div class="stats">' + cells + '</div>' + runChart(S.samples) +
+    (rec.feel ? '<div class="muted">Felt: ' + FEELS.find(f => f[0] === rec.feel)[1] + '</div>' : '') +
+    '<div class="stats">' + cells + (rec.drift == null ? '' : '<div class="stat"><small>Heart rate creep (drift)</small><b>' + rec.drift.toFixed(1) + '%</b></div>') + '</div>' + runChart(S.samples) +
     '<div class="row"><button class="btn wide" data-act="export">Export TCX</button>' +
     '<button class="btn danger wide' + (ui.armed === 'delete' ? ' armed' : '') + '" data-act="delete">' + (ui.armed === 'delete' ? 'Tap again to delete this run' : 'Delete') + '</button>' +
     '<button class="btn wide" data-act="go" data-to="history">Back</button></div></div>';
@@ -354,7 +362,8 @@ function viewSummary() {
       '<button class="btn danger wide' + (ui.armed === 'delete' ? ' armed' : '') + '" data-act="delete">' + (ui.armed === 'delete' ? 'Tap again to delete this ride' : 'Delete') + '</button>' +
       '<button class="btn wide" data-act="go" data-to="history">Back</button>';
   return '<div class="screen stack"><div><h1>' + esc(rec.name) + '</h1><div class="muted">' + fmtDateTime(rec.startedAt) +
-    (rec.ftp ? ' · FTP ' + rec.ftp : '') + '</div></div>' +
+    (rec.ftp ? ' · FTP ' + rec.ftp : '') + (!S.fresh && rec.feel ? ' · felt ' + FEELS.find(f => f[0] === rec.feel)[1].toLowerCase() : '') + '</div></div>' +
+    (S.fresh ? t2Panel() + feelRow(rec) : '') +
     (tooShort ? '<div class="note">Too short to score. A ramp test needs at least 5 minutes.</div>' : '') +
     prompt + '<div class="stats">' + cells + '</div>' + powerChart(rec, S.samples) +
     '<div class="row" style="flex-wrap:wrap">' + buttons + '</div></div>';
@@ -395,7 +404,7 @@ function viewSettings() {
     '<div class="val" id="ftpVal">' + (state.ftp || '—') + '</div>' +
     [1, 10].map(d => '<button class="btn" data-act="ftp-step" data-d="' + d + '">+' + d + '</button>').join('') +
     '</div><div class="muted">' + esc(ftpLine()) + '</div></div>' +
-    tmToggle() + tog('voice', 'Voice prompts') + tog('beeps', 'Beeps before hard intervals') + tog('autoEase', 'Auto-ease when cadence drops') + tog('keepAwake', 'Keep the screen awake') +
+    ceilingSettings() + tmToggle() + tog('voice', 'Voice prompts') + tog('beeps', 'Beeps before hard intervals') + tog('autoEase', 'Auto-ease when cadence drops') + tog('keepAwake', 'Keep the screen awake') +
     '<button class="btn danger wide' + (ui.armed === 'clear' ? ' armed' : '') + '" data-act="clear">' +
     (ui.armed === 'clear' ? 'Tap again to delete every ride' : 'Clear ride history') + '</button></div>';
 }
