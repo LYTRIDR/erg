@@ -1,6 +1,6 @@
-// ERG app, part 1 of 4: state, storage, sound, Bluetooth drivers and the ride engine.
+// ERG app, part 1 of 5: state, storage, sound, Bluetooth drivers and the ride engine.
 // The four parts are plain scripts loaded in order by index.html and share one top-level scope
-// (app.js, views.js, plan-ui.js, main.js). Split only to keep each file small.
+// (app.js, views.js, plan-ui.js, coach-ui.js, main.js). Split only to keep each file small.
 'use strict';
 
 const C = ERGCore;
@@ -46,7 +46,9 @@ const state = {
   ride: null,                      // see beginRide()
   live: { power: null, cadence: null, hr: null, lastDataAt: 0, hrAt: 0, recent: [] },
   summary: null,                   // what the Summary screen is showing
-  status: ''                       // last trainer / heart-rate status line
+  status: '',                      // last trainer / heart-rate status line
+  hrCeil: { on: null, bpm: null }, // easy heart-rate ceiling; null = the default from the last tests
+  ftpHistory: []                   // [{ftp, at, kind}], oldest first
 };
 const ui = { cat: 'all', dur: null, workoutId: null, scale: 1, armed: null, noteDismissed: false, history: [], sheet: null, handFtp: 200, planWeek: null, planSession: null, g: null };
 
@@ -62,16 +64,26 @@ function loadPrefs() {
     if (p.ftpSource && typeof p.ftpSource === 'object') state.ftpSource = p.ftpSource;
     if (p.settings) for (const k of Object.keys(state.settings)) if (typeof p.settings[k] === 'boolean') state.settings[k] = p.settings[k];
     ui.noteDismissed = !!p.autoLockNoteDismissed;
+    if (p.hrCeil && typeof p.hrCeil === 'object') {
+      if (typeof p.hrCeil.on === 'boolean') state.hrCeil.on = p.hrCeil.on;
+      if (isFinite(p.hrCeil.bpm) && p.hrCeil.bpm > 0) state.hrCeil.bpm = p.hrCeil.bpm;
+    }
+    if (Array.isArray(p.ftpHistory)) state.ftpHistory = p.ftpHistory.filter(x => x && x.ftp > 0 && x.at > 0);
+    else if (state.ftp && state.ftpSource && state.ftpSource.date) state.ftpHistory = [{ ftp: state.ftp, at: state.ftpSource.date, kind: state.ftpSource.kind }];
   } catch (e) { /* ignore */ }
 }
 function savePrefs() {
   try {
-    localStorage.setItem(PREF_KEY, JSON.stringify({ ftp: state.ftp, ftpSource: state.ftpSource, settings: state.settings, autoLockNoteDismissed: ui.noteDismissed }));
+    localStorage.setItem(PREF_KEY, JSON.stringify({ ftp: state.ftp, ftpSource: state.ftpSource, settings: state.settings, autoLockNoteDismissed: ui.noteDismissed,
+      hrCeil: state.hrCeil, ftpHistory: state.ftpHistory }));
   } catch (e) { /* ignore */ }
 }
 function setFtp(watts, kind) {
   state.ftp = clamp(Math.round(watts), 40, 700);
   state.ftpSource = { kind: kind || 'manual', date: Date.now() };
+  const last = state.ftpHistory[state.ftpHistory.length - 1];          // stepping by hand is one change, not ten
+  if (last && last.kind === 'manual' && state.ftpSource.kind === 'manual' && fmtDay(last.at) === fmtDay(Date.now())) state.ftpHistory.pop();
+  state.ftpHistory = state.ftpHistory.concat({ ftp: state.ftp, at: Date.now(), kind: state.ftpSource.kind }).slice(-60);
   savePrefs();
 }
 const FTP_WORDS = { ramp: 'ramp test', '20min': '20-min test', manual: 'set by hand', auto: 'from a ride' };
@@ -126,6 +138,13 @@ const RideStore = (() => {
         localStorage.setItem(LS_LIST, JSON.stringify(lsList().filter(r => r.id !== ride.id).concat(ride)));
         return true;
       } catch (e) { return false; }
+    }),
+    update: ride => run(async db => {                          // the summary record only; samples stay as they are
+      const tx = db.transaction('rides', 'readwrite');
+      tx.objectStore('rides').put(ride);
+      await done(tx);
+    }, () => {
+      try { localStorage.setItem(LS_LIST, JSON.stringify(lsList().filter(r => r.id !== ride.id).concat(ride))); } catch (e) { /* ignore */ }
     }),
     all: () => run(async db => (await asPromise(db.transaction('rides').objectStore('rides').getAll())).sort(byNewest),
       () => lsList().sort(byNewest)),
@@ -569,7 +588,7 @@ function onHrData(d) { state.live.hr = d.hr; state.live.hrAt = performance.now()
 const belt = { mph: null, at: 0, distanceM: null, distAt: 0 };          // latest treadmill readings
 function onTreadmillData(d) {
   const now = performance.now();
-  if (d.mph != null) { belt.mph = d.mph; belt.at = now; }
+  if (d.mph != null) { belt.mph = d.mph; belt.at = now; t2Belt(d.mph); }
   if (d.distanceM != null) { belt.distanceM = d.distanceM; belt.distAt = now; if (typeof runDistance === 'function') runDistance(d.distanceM); }
   if (d.hr != null && !state.hrm) { state.live.hr = d.hr; state.live.hrAt = now; }
 }
@@ -665,7 +684,7 @@ function beginRide(workout) {
     workout, kind: f.kind, segments: f.segments, duration: f.duration, ifEstimate: f.ifEstimate, tssEstimate: f.tssEstimate,
     ftp: state.ftp, elapsed: 0, segIndex: -1, scale: ui.scale, grade: 0, paused: false,
     samples: [], startedAt: Date.now(), rampTest: { failed: false, done: false, ftp: null, bestMinute: null, tooShort: false },
-    lastSec: -1, dist: 0, sentTarget: null, lowCad: 0, lastEase: -1e9, segSum: 0, segN: 0, finished: false, detector: C.rampFailureDetector()
+    lastSec: -1, dist: 0, offGrade: 1, sentTarget: null, lowCad: 0, erg: true, hrMon: C.hrCeilingMonitor(), lastEase: -1e9, segSum: 0, segN: 0, finished: false, detector: C.rampFailureDetector()
   };
   ui.scale = 1; ui.armed = null;
   state.summary = null;
@@ -683,6 +702,7 @@ let lastTick = performance.now();
 function tick() {
   const now = performance.now(), dt = now - lastTick;
   lastTick = now;
+  t2Tick();
   if (state.screen === 'guide') { guideTick(dt * SPEED / 1000); return; }
   const r = state.ride;
   if (!r || r.finished || r.paused || state.screen !== 'ride') return;
@@ -720,7 +740,11 @@ function secondTick(r, s) {
 
   if (tr && tr.step) tr.step();                              // demo trainer: one data point per ride second
   const sample = recordSample(r, s, target);
-  r.dist += roadSpeed(sample.power || 0);                    // metres this second, from power on a flat road
+  r.dist += C.roadSpeed(sample.power || 0);                  // metres this second, from power on a flat road
+  if (easyRide(r.workout) && r.hrMon.feed(s, sample.hr, ceilingBpm(), true) && !late) {
+    hrWarn('Heart rate is above easy. Ease 5 percent.');
+    if (r.erg && seg.kind !== 'free') { r.scale = clamp(round2(r.scale - 0.05), 0.5, 1.5); pushTarget(r, s, true); }   // easing is allowed by itself
+  }
   if (seg.kind === 'free' && sample.power != null) { r.segSum += sample.power; r.segN++; }
 
   // Spoken and audible cues
@@ -734,7 +758,7 @@ function secondTick(r, s) {
 
   if (seg.kind === 'ramptest') {
     if (r.detector.feed({ t: s - seg.start, target, power: sample.power, cadence: sample.cadence })) finishRampTest(r, s, true);
-  } else if (state.settings.autoEase && seg.kind === 'erg' && seg.from >= 0.85 && sample.power != null && sample.cadence != null) {
+  } else if (state.settings.autoEase && r.erg && seg.kind === 'erg' && seg.from >= 0.85 && sample.power != null && sample.cadence != null) {
     r.lowCad = sample.cadence < 55 ? r.lowCad + 1 : 0;       // auto-ease: cadence under 55 for 8 s in a row
     if (r.lowCad >= 8 && s - r.lastEase >= 30) {
       r.scale = clamp(round2(r.scale - 0.05), 0.5, 1.5); r.lastEase = s; r.lowCad = 0;
@@ -749,25 +773,18 @@ function pushTarget(r, s, force) {
   if (!seg || seg.kind === 'free') return null;
   const w = targetAt(r.segments, s, r.ftp || 100, r.scale);      // ramp-test cooldown has no FTP: fractions are against 100
   if (w == null) return null;
+  if (!r.erg) return w;                                        // ERG off: the number is for the rider, nothing is sent
   if (force || w !== r.sentTarget) { r.sentTarget = w; safe(() => state.trainer.setTargetPower(w)); }
   return w;
 }
 
-// Speed in m/s that a given power would hold on a flat, windless road (85 kg rider + bike, CdA 0.32, Crr 0.004).
-// Used only for the distance readout: a trainer's own "speed" in ERG depends on which gear you happen to be in.
-function roadSpeed(watts) {
-  if (!(watts > 0)) return 0;
-  let lo = 0, hi = 30;
-  for (let i = 0; i < 30; i++) { const v = (lo + hi) / 2; (0.5 * 1.225 * 0.32 * v * v * v + 0.004 * 85 * 9.81 * v) / 0.975 < watts ? lo = v : hi = v; }
-  return lo;
-}
 function recordSample(r, s, target) {
-  const L = state.live, fresh = ageOf(L.lastDataAt) <= 3, hrFresh = ageOf(L.hrAt) <= 3;
+  const L = state.live, fresh = ageOf(L.lastDataAt) <= 3;
   const sample = {
     t: s, target,
     power: fresh && L.power != null ? L.power : null,
     cadence: fresh && L.cadence != null ? L.cadence : null,
-    hr: hrFresh && L.hr != null ? L.hr : null
+    hr: heartRate(3)
   };
   r.samples.push(sample);
   return sample;
@@ -792,6 +809,7 @@ function enterSegment(r, seg, s) {
     say(seg.cue ? sentence(seg.cue) : 'Free ride, ' + sayDur(seg.dur) + '.');
     return;
   }
+  if (!r.erg) { r.grade = r.offGrade; safe(() => state.trainer.setSim({ grade: r.grade })); }
   const w = pushTarget(r, s, true);
   if (!seg.quiet) say(announce(r, seg, w));
 }
@@ -831,6 +849,7 @@ function adjustGrade(d) {
   const r = state.ride;
   if (!r || r.finished) return;
   r.grade = clamp(round2(r.grade + d), -10, 20);
+  if (!r.erg && r.segments[r.segIndex].kind !== 'free') r.offGrade = r.grade;
   scheduleSend(); updateRide();
 }
 let sendTimer = null;
@@ -840,16 +859,29 @@ function scheduleSend() {                                    // debounce trainer
 }
 function sendNow(r) {
   const seg = C.segmentAt(r.segments, Math.max(0, r.lastSec));
-  if (seg && seg.kind === 'free') safe(() => state.trainer.setSim({ grade: r.grade }));
+  if (!r.erg || (seg && seg.kind === 'free')) safe(() => state.trainer.setSim({ grade: r.grade }));
   else pushTarget(r, Math.max(0, r.lastSec), true);
 }
 function togglePause() {
   const r = state.ride;
   if (!r || r.finished) return;
   r.paused = !r.paused;
-  if (r.paused) safe(() => state.trainer.setTargetPower(lightWatts()));   // pedals go light
+  if (r.paused) goLight(r);                                                 // pedals go light
   else sendNow(r);                                                          // back to the real target
   lastTick = performance.now();
+  updateRide();
+}
+// With ERG off nothing may send a watts target, so "light" is a flat road instead.
+const goLight = r => safe(() => (r.erg ? state.trainer.setTargetPower(lightWatts()) : state.trainer.setSim({ grade: 0 })));
+const OFF_GRADE = 1;
+function toggleErg() {                            // resets to On with every new ride
+  const r = state.ride;
+  if (!r || r.finished || r.segments[r.segIndex].kind === 'ramptest') return;
+  clearTimeout(sendTimer);
+  r.erg = !r.erg; r.sentTarget = null; r.lowCad = 0;
+  if (!r.erg) { r.offGrade = OFF_GRADE; if (r.segments[r.segIndex].kind !== 'free') r.grade = OFF_GRADE; }
+  if (r.paused) goLight(r); else sendNow(r);
+  say(r.erg ? 'ERG on.' : 'ERG off. Use your gears.');
   updateRide();
 }
 function skipSegment() {
@@ -887,7 +919,7 @@ function finishRide() {
   if (!r || r.finished) return;
   r.finished = true;
   clearTimeout(sendTimer);
-  safe(() => state.trainer.setTargetPower(lightWatts()));
+  goLight(r);
   releaseWake();
   try { if ('speechSynthesis' in window && SPEED === 1) speechSynthesis.cancel(); } catch (e) { /* ignore */ }
   if (r.kind === 'ramp' && !r.rampTest.done) scoreRampTest(r, r.samples.length);   // ended by End, or ran out of plan
@@ -899,12 +931,15 @@ function finishRide() {
     ftp: ftpUsed, duration: m.duration, plannedTss: r.tssEstimate,
     segments: r.segments.map(s => ({ start: s.start, dur: s.dur, kind: s.kind, from: s.from, to: s.to })),
     m: { avgPower: m.avgPower, maxPower: m.maxPower, avgCadence: m.avgCadence, avgHr: m.avgHr, maxHr: m.maxHr, kj: m.kj,
-         np: m.np, if: m.if, tss: m.tss, best: m.best, eftp: proposal ? proposal.ftp : (r.kind === 'ramp' ? null : m.eftp) }
+         np: m.np, if: m.if, tss: m.tss, best: m.best, eftp: proposal ? proposal.ftp : (r.kind === 'ramp' ? null : m.eftp) },
+    day: todayIso(), feel: null
   };
+  if (r.workout.cat === 'endurance') { rec.drift = C.drift(r.samples, 'ride'); rec.ef = C.powerPerBeat(r.samples); }
   const ps = ui.planSession && findSession(ui.planSession);
   if (ps && ps.workoutId === r.workout.id && (r.kind === 'ramp' ? !r.rampTest.tooShort : r.elapsed >= 0.6 * r.duration)) markDone(ps.id, r.elapsed / 60);
   state.summary = { rec, samples: r.samples, metrics: m, proposal, fresh: true };
   state.screen = 'summary';
+  startT2();
   RideStore.put(rec, r.samples).then(ok => { if (!ok) toast('This ride could not be saved on this device. Export it now.'); return refreshHistory(); }).catch(() => {});
   render();
 }
