@@ -1,6 +1,6 @@
-// ERG app, part 4 of 4: click routing and start-up.
+// ERG app, part 5 of 5: click routing and start-up.
 // The four parts are plain scripts loaded in order by index.html and share one top-level scope
-// (app.js, views.js, plan-ui.js, main.js). Split only to keep each file small.
+// (app.js, views.js, plan-ui.js, coach-ui.js, main.js). Split only to keep each file small.
 'use strict';
 
 // ---- Click routing ----
@@ -58,21 +58,35 @@ document.addEventListener('click', e => {
   if (fn) { try { fn(el.dataset, el); } catch (err) { console.error(err); } }
 });
 
-Object.assign(ACT, PLAN_ACT);
-const VIEWS = { today: viewToday, session: viewSession, guide: viewGuide, gdone: viewGuideDone, connect: viewConnect, library: viewLibrary, preview: viewPreview, ride: viewRide, summary: viewSummary, history: viewHistory, settings: viewSettings };
+Object.assign(ACT, PLAN_ACT, COACH_ACT);
+const VIEWS = { today: viewToday, session: viewSession, guide: viewGuide, gdone: viewGuideDone, connect: viewConnect, library: viewLibrary, preview: viewPreview, ride: viewRide, summary: viewSummary, history: viewHistory, settings: viewSettings, week: viewWeek, race: viewRace };
 
 // ---------------------------------------------------------------------------
 // Start up, and the test hooks (present only with ?sim=1 or ?speed=)
 // ---------------------------------------------------------------------------
 loadPrefs();
 loadPlan();
+rebuild();
 if (HOME === 'today') state.screen = 'today';
 render();
-refreshHistory().then(() => { if (state.screen === 'library' || state.screen === 'today') render(); });
+refreshHistory().then(() => {
+  advanceGate();                                      // needs the saved runs
+  ui.ready = true;
+  if (state.screen === 'library' || state.screen === 'today') render();
+  maybeAway();
+});
+// The iPad keeps the page open for days, so "on opening" also means coming back to it.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || (state.screen !== 'today' && state.screen !== 'library')) return;
+  refreshHistory().then(() => { advanceGate(); render(); maybeAway(); });
+});
 
 if (TESTING) {
   window.__erg = {
-    state, ui, belt, core: C, spoken: testLog.spoken, testLog, plan, PLAN: P, WEEKS,
+    state, ui, belt, core: C, spoken: testLog.spoken, testLog, plan, PLAN: P,
+    get WEEKS() { return WEEKS; },
+    setHr(bpm) { testHr = bpm; },
+    away: () => awayInfo(), gate: () => curGate(), racePlan: () => racePlanNow(), missed: () => P.missed(WEEKS, todayIso(), plan).map(s => s.id),
     startWorkout(id) { ui.workoutId = id; ui.scale = 1; if (!state.trainer) useDemo(); startFlow(id); return !!(state.ride && state.ride.workout.id === id && !state.ride.finished); },
     getSamples() { return state.ride ? state.ride.samples : []; },
     finish() { finishRide(); }
