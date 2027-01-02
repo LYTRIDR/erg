@@ -923,3 +923,4 @@ function releaseWake() { try { if (wake) wake.release(); } catch (e) { /* ignore
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && ((state.screen === 'ride' && state.ride && !state.ride.finished) || (state.screen === 'guide' && ui.g && !ui.g.finished))) acquireWake();
 });
+
