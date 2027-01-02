@@ -47,107 +47,197 @@
   // Strength: Bowflex SelectTech 552 dumbbells, a band, and the floor.
   // -------------------------------------------------------------------------
   const NOTCHES = [5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 30, 35, 40, 45, 50, 52.5];
-  function nudge(w, dir) {
+  // 0 means bodyweight. Moves marked `bare` can go down to it; the first step up from it is 5 lb.
+  function nudge(w, dir, bare) {
+    if (bare && (w <= 0 ? dir <= 0 : w <= NOTCHES[0] && dir < 0)) return 0;
+    if (w <= 0) return NOTCHES[0];
     let i = 0;
     for (let k = 0; k < NOTCHES.length; k++) if (Math.abs(NOTCHES[k] - w) < Math.abs(NOTCHES[i] - w)) i = k;
     return NOTCHES[Math.min(NOTCHES.length - 1, Math.max(0, i + dir))];
   }
 
   // load: db1 = one dumbbell, db2 = one in each hand, bw = bodyweight, band = resistance band
+  // cues: set-up, the movement, the one mistake to avoid. why: one line for the session preview.
   const EX = {
-    bridge: { name: 'Glute Bridge', load: 'band', cues: [
-      'Band just above the knees. Push your knees out against it.',
-      'Squeeze your glutes and lift until hips are in line with knees and shoulders.',
-      'Hold one second at the top.'] },
-    slbridge: { name: 'Single-Leg Glute Bridge', load: 'bw', side: true, cues: [
-      'One leg at a time: one foot on the floor, the other leg held up.',
-      'Squeeze the glute and lift until your hips are in line with your knee and shoulders.',
-      'Hold one second at the top. Keep your hips level.'] },
-    clamshell: { name: 'Clamshell', load: 'band', side: true, cues: [
-      'Lie on your side, knees bent, band above the knees, feet together.',
-      'Open the top knee without letting your hips roll back.',
-      'Move slower before you move to a heavier band.'] },
-    bandwalk: { name: 'Lateral Band Walk', load: 'band', side: true, unit: 'steps each way', cues: [
-      'Band above the knees, or at the ankles to make it harder.',
-      'Sit back a little, toes forward. Step sideways and keep tension on the band the whole time.',
-      'Do not let the trailing foot snap in.'] },
-    goblet: { name: 'Goblet Squat', load: 'db1', start: 20, cues: [
-      'Hold one dumbbell upright against your chest.',
-      'Sit down between your heels, chest tall, knees tracking over your toes.',
-      'Drive up through the whole foot. Add weight when 10 feels easy.'] },
-    rdl: { name: 'Romanian Deadlift', load: 'db2', start: 15, cues: [
+    monsterwalk: { name: 'Monster Walk', load: 'band', unit: 'steps each way',
+      why: 'Wakes up the sides of the hips. A warm-up, not strength work.', cues: [
+      'Loop band around the balls of your feet, not the knees or ankles. Toes forward.',
+      'Soft knees. Take wide steps forward, then the same number back.',
+      'Do not let your feet come together and slacken the band.'] },
+    slbridge: { name: 'Single-Leg Glute Bridge', load: 'bw', side: true,
+      why: 'In EMG studies it works the glutes harder than the two-leg bridge.', cues: [
+      'On your back, one foot flat near your hip, the other leg held up.',
+      'Lift until hip, knee and shoulder line up. Hold one second.',
+      'Do not let the free hip drop.'] },
+    pogo: { name: 'Pogo Hops', load: 'bw', unit: 'hops',
+      why: 'Small hops helped running economy in some trials; results are mixed.', cues: [
+      'Stand tall on both feet. Stop if your Achilles or calves are sore from the last run.',
+      'Small quick hops from the ankles, knees nearly straight.',
+      'Do not sink into your heels or jump high.'] },
+    splitsquat0: { name: 'Split Squat', load: 'db2', start: 15, side: true,
+      why: 'Builds the split stance before the back foot goes up on a chair.', cues: [
+      'Long stride stance, both feet on the floor, dumbbells at your sides.',
+      'Drop the back knee toward the floor, then push up through the front foot.',
+      'Do not let the front knee cave inward.'] },
+    splitsquat: { name: 'Rear-Foot-Raised Split Squat', load: 'db2', start: 15, side: true,
+      why: 'Heavy leg strength improved running and cycling economy in trials; one leg at a time makes dumbbells count.', cues: [
+      'Back foot on a chair seat, front foot well forward, dumbbells at your sides.',
+      'Lower until the back knee nearly touches, then drive up fast.',
+      'Do not push off the back foot.'] },
+    rdl: { name: 'Romanian Deadlift', load: 'db2', start: 20,
+      why: 'Learns the hip hinge on two legs before it goes to one.', cues: [
       'Dumbbells in front of your thighs, knees soft.',
-      'Push your hips straight back and slide the weights down your legs. Flat back.',
-      'Stop at mid-shin, then stand by driving your hips forward.'] },
-    slrdl: { name: 'Single-Leg Romanian Deadlift', load: 'db1', start: 10, side: true, cues: [
-      'One dumbbell. Stand on one leg, knee soft.',
-      'Push your hips back as the free leg reaches behind you. Flat back, hips square.',
-      'Stop around mid-shin, then stand by driving your hips forward.'] },
-    lunge: { name: 'Reverse Lunge', load: 'db2', start: 10, side: true, cues: [
-      'Dumbbells at your sides. Step one foot back.',
-      'Lower until the back knee is just off the floor. Front shin stays near vertical.',
-      'Push through the front heel to stand. This one carries over most to the run.'] },
-    legraise: { name: 'Side-Lying Leg Raise', load: 'band', side: true, cues: [
-      'Band around the ankles. Lie on your side with legs straight.',
-      'Lift the top leg up and slightly back, toes pointing forward, not up.',
-      'You should feel it at the back of the hip, not the front.'] },
-    calf: { name: 'Calf Raise', load: 'db2', start: 15, cues: [
-      'Dumbbells at your sides.',
-      'Rise onto the balls of your feet and pause.',
-      'Lower over three seconds.'] },
-    slcalf: { name: 'Single-Leg Calf Raise', load: 'db1', start: 15, side: true, cues: [
-      'One leg at a time, a dumbbell in one hand, the other hand holding something for balance.',
-      'Rise onto the ball of your foot and pause.',
-      'Lower over three seconds.'] },
-    deadbug: { name: 'Dead Bug', load: 'bw', side: true, cues: [
-      'On your back, arms up, knees over hips. Press your low back into the floor.',
-      'Lower one arm and the opposite leg slowly, then return.',
-      'If your back arches, shorten the reach.'] },
-    birddog: { name: 'Bird Dog', load: 'bw', side: true, cues: [
-      'Hands under shoulders, knees under hips.',
-      'Reach one arm forward and the opposite leg back until both are level. Hold two seconds.',
-      'Hips stay square to the floor. Imagine a cup of water on your low back.'] },
-    plank: { name: 'Front Plank', load: 'bw', hold: true, cues: [
-      'Elbows under shoulders, body in one line from head to heels.',
-      'Squeeze your glutes and pull your elbows toward your toes.'] },
-    sideplank: { name: 'Side Plank', load: 'bw', hold: true, side: true, cues: [
+      'Push your hips back, slide the weights to mid-shin, then stand.',
+      'Do not round your back.'] },
+    slrdl: { name: 'Single-Leg Romanian Deadlift', load: 'db1', start: 15, side: true,
+      why: 'Hamstring and glute strength; in EMG studies the side of the hip works hard too.', cues: [
+      'Stand on one leg, one dumbbell. Touch a wall with the free hand if you need to.',
+      'Push your hips back as the free leg reaches behind, then stand.',
+      'Do not let your hips open to the side.'] },
+    stepup: { name: 'Step-Up', load: 'db2', start: 10, side: true, bare: true,
+      why: 'A one-leg push; in EMG studies it works the back and side of the hip.', cues: [
+      'Whole foot on a sturdy step or chair that will not slide. Dumbbells at your sides.',
+      'Step up tall, then take three seconds to lower.',
+      'Do not spring off the bottom foot.'] },
+    calf: { name: 'Calf Raise', load: 'db2', start: 15,
+      why: 'Gets the calves used to load before they work one at a time.', cues: [
+      'Stand on both feet, dumbbells at your sides.',
+      'Rise onto the balls of your feet, pause, lower over three seconds.',
+      'Do not bounce at the bottom.'] },
+    slcalf: { name: 'Single-Leg Calf Raise', load: 'db1', start: 15, side: true,
+      why: 'Calf raises were part of heavy programs that helped runners in trials.', cues: [
+      'Forefoot on a step, knee straight, dumbbell in one hand, other hand holding on.',
+      'Rise high, pause, lower your heel over three seconds.',
+      'Do not cut the range short or bounce.'] },
+    bkcalf: { name: 'Bent-Knee Calf Raise', load: 'db1', start: 15, side: true,
+      why: 'Aims more load at the deeper calf muscle (soleus). Reasoning, not proven in trials.', cues: [
+      'Forefoot on a step, knee bent about 30 degrees, dumbbell in one hand, other hand holding on.',
+      'Rise high, pause, lower over three seconds.',
+      'Do not let the knee straighten as you rise.'] },
+    slsquat: { name: 'Single-Leg Squat to Chair', load: 'db1', start: 0, side: true, bare: true,
+      why: 'In EMG studies it works the back and side of the hip hard.', cues: [
+      'Stand on one leg just in front of a chair, other foot held forward.',
+      'Sit back slowly until you touch the seat, then stand. A dumbbell at the chest once 6 is easy.',
+      'Do not let the knee fall inward.'] },
+    slhipthrust: { name: 'Single-Leg Hip Thrust', load: 'db1', start: 20, side: true,
+      why: 'Loads the glute on one leg. Not tested on its own for performance.', cues: [
+      'Shoulders on a couch or chair edge that cannot slide, dumbbell on the working hip.',
+      'One foot down, lift the hips level, hold, and lower.',
+      'Do not arch your low back to get higher.'] },
+    legraise: { name: 'Side-Lying Leg Raise', load: 'band', side: true,
+      why: 'In EMG studies it works the side of the hip.', cues: [
+      'Band at the ankles. Lie on your side, legs straight, top leg slightly behind you.',
+      'Lift the top leg, toes forward or slightly down, and lower slowly.',
+      'Do not turn your toes up or roll your hips back.'] },
+    sideplank: { name: 'Side Plank', load: 'bw', hold: true, side: true,
+      why: 'Trains the side of the trunk and hip, a step toward the leg-lift version.', cues: [
       'Elbow under shoulder, feet stacked.',
-      'Lift your hips until your body is straight. Top hip stacked over the bottom one.'] },
-    pallof: { name: 'Pallof Press', load: 'band', side: true, cues: [
-      'Anchor a band at chest height to a door or post. Stand side-on to it, hands at your chest.',
-      'Press straight out and hold two seconds. The band tries to turn you. Do not let it.',
-      'Step farther from the anchor to make it harder.'] },
-    carry: { name: 'Suitcase Carry', load: 'db1', start: 35, unit: 'steps', cues: [
-      'One heavy dumbbell in one hand. Switch hands each carry.',
-      'Walk tall without leaning toward or away from the weight. Shoulders level.',
-      'Go heavy. This is the one to load.'] },
-    march: { name: 'Banded March', load: 'band', side: true, cues: [
-      'Loop a band around both feet. Stand tall. Hold a wall if balance is the limit.',
-      'Drive one knee up to hip height against the band.',
-      'Lower slowly. The standing hip stays level.'] }
+      'Lift your hips until your body is straight, and breathe.',
+      'Do not let your hips sag or roll.'] },
+    sideplankabd: { name: 'Side Plank with Leg Lift', load: 'bw', hold: true, side: true,
+      why: 'Among the highest side-hip muscle activity in EMG studies.', cues: [
+      'Side plank on your elbow. Bend the bottom knee if you need an easier start.',
+      'Lift the top leg to about hip height and hold it there.',
+      'Do not let your hips drop.'] },
+    carry: { name: 'Suitcase Carry', load: 'db1', start: 35,
+      why: 'Carrying on one side works the back and trunk muscles in EMG studies.', cues: [
+      'One heavy dumbbell in one hand. The hands swap each set.',
+      'Walk tall with level shoulders.',
+      'Do not lean toward or away from the weight.'] },
+    deadbug: { name: 'Dead Bug', load: 'bw', side: true,
+      why: 'Trunk control practice. Not proven to make you faster.', cues: [
+      'On your back, arms up, knees over hips.',
+      'Lower one arm and the opposite leg slowly, then return.',
+      'Do not let your low back arch off the floor.'] },
+    birddog: { name: 'Bird Dog', load: 'bw', side: true,
+      why: 'Gentle trunk control. Not proven to make you faster.', cues: [
+      'Hands under shoulders, knees under hips.',
+      'Reach one arm and the opposite leg until level. Hold two seconds.',
+      'Do not let your hips tip.'] },
+    pallof: { name: 'Pallof Press', load: 'band', side: true,
+      why: 'Practice at resisting a twist. Common practice, little direct evidence.', cues: [
+      'Band anchored at chest height. Stand side-on, hands at your chest.',
+      'Press straight out, hold two seconds, bring it back.',
+      'Do not let the band turn you.'] },
+    sideER: { name: 'Side-Lying External Rotation', load: 'db1', start: 5, side: true,
+      why: 'Shoulder preparation for swimming. Proof that it prevents injury is limited.', cues: [
+      'Lie on your side, top elbow bent and resting against your ribs, light dumbbell.',
+      'Rotate the weight up slowly and lower it more slowly.',
+      'Do not let the elbow leave your side.'] },
+    pushupplus: { name: 'Push-Up Plus', load: 'bw',
+      why: 'In EMG studies it works the muscle that steadies the shoulder blade.', cues: [
+      'Push-up position, hands under shoulders. Knees down if needed.',
+      'Do a push-up, then push a little further to spread your shoulder blades.',
+      'Do not let your hips sag.'] },
+    pulldown: { name: 'Straight-Arm Pulldown', load: 'band',
+      why: 'A swim-like pull for the back muscles before pool work.', cues: [
+      'Band anchored high in a door. Stand facing it, arms straight out in front.',
+      'Pull your hands down to your thighs, then return slowly.',
+      'Do not bend your elbows or shrug.'] }
   };
+  const HEAVY_NOTE = 'Pick a weight where the last rep is hard but clean. If all sets felt easy, go up next time.';
 
   // Reference week 0 is the Kickoff week (app week 1); reference week n is app week n + 1.
+  // Learn = app weeks 1-5, Heavy = 6-22, Taper = 23, Race week = 24.
   const LIGHT = [4, 8, 12, 16, 20];
-  const PROGRESS_FROM = 9;                          // single-leg progressions
+  const HEAVY_FROM = 5, TAPER = 22, RACE_REF = 23;
   const STRENGTH = {
-    A: { name: 'Strength A · Hips', circuit: 3, moves: ['bridge', 'clamshell', 'bandwalk', 'goblet', 'rdl', 'lunge', 'legraise', 'calf'] },
-    B: { name: 'Strength B · Core', moves: ['deadbug', 'birddog', 'plank', 'sideplank', 'pallof', 'carry', 'march'] },
-    C: { name: 'Core 10', moves: ['deadbug', 'sideplank', 'birddog', 'bridge'] }
+    A: { name: 'Strength A · Legs' },
+    B: { name: 'Strength B · Hips and trunk' },
+    C: { name: 'Core 10' }
   };
-  const PROGRESSION = { bridge: 'slbridge', rdl: 'slrdl', calf: 'slcalf' };
-  const REPS = { bridge: 15, slbridge: 8, clamshell: 15, bandwalk: 12, goblet: 10, rdl: 10, slrdl: 8, lunge: 8, legraise: 12, calf: 15, slcalf: 15,
-    deadbug: 8, birddog: 8, pallof: 10, carry: 30, march: 10 };
-  const plankSec = ref => (ref <= 4 ? 30 : ref <= 8 ? 45 : ref < 12 ? 50 : 60);
-  const sidePlankSec = ref => (ref <= 4 ? 20 : 30);
-  // {sets, optional}: optional = the last set may be skipped ("1 to 2", "2 to 3").
+  const hasShoulders = ref => ref >= 8 && ref <= TAPER;           // app weeks 9-23
+  // Main-lift sets. {sets, optional}: optional = the last set may be skipped.
   function setsFor(ref) {
     if (ref === 0) return { sets: 2, optional: true };
-    if (ref === 23) return { sets: 1, optional: false };
-    if (LIGHT.includes(ref) || ref <= 4 || ref === 22) return { sets: 2, optional: false };
-    return { sets: 3, optional: ref >= 17 };
+    if (ref === RACE_REF) return { sets: 1, optional: false };
+    return { sets: ref < HEAVY_FROM || ref === TAPER || LIGHT.includes(ref) ? 2 : 3, optional: false };
   }
   const isRecovery = w => LIGHT.includes(w - 1);
+
+  // The moves of one strength session, in order. Each is
+  // {id, sets, optional, reps | hold (s per side), heavy, warm, alt (hands swap each set), shoulder}
+  function routine(ref, which) {
+    const heavy = ref >= HEAVY_FROM && ref <= TAPER, light = LIGHT.includes(ref);
+    if (which === 'C') return [['deadbug', { reps: 8 }], ['sideplank', { hold: 30 }], ['birddog', { reps: 8 }], ['slbridge', { reps: 10 }]]
+      .map(m => Object.assign({ id: m[0], sets: 2, optional: false }, m[1]));
+    const out = [], taperB = which === 'B' && ref === TAPER;
+    // A move written for n sets: 2 at most in light weeks and the taper (optional second in the B taper).
+    const add = (id, n, o) => {
+      let sets = light || ref === TAPER ? Math.min(2, n) : n, optional = taperB && sets === 2 && id !== 'carry';
+      if (ref === 0) { sets = 2; optional = true; }
+      if (ref === RACE_REF) { sets = 1; optional = false; }
+      out.push(Object.assign({ id, sets, optional }, o));
+    };
+    const warm = (id, reps) => out.push({ id, sets: 1, optional: false, reps, warm: true });
+    const main = setsFor(ref).sets;
+    const lift = (id, reps, o) => add(id, main, Object.assign({ reps, heavy }, o));
+    if (which === 'A') {
+      warm('monsterwalk', 10); warm('slbridge', 8);
+      if (ref === RACE_REF) { lift('splitsquat0', 8); lift('calf', 10); return out; }
+      if (ref >= 6 && ref < TAPER) add('pogo', ref >= 9 ? 3 : 2, { reps: ref >= 13 ? 25 : ref >= 9 ? 20 : 15 });
+      lift(heavy ? 'splitsquat' : 'splitsquat0', heavy ? 6 : 8);
+      lift(heavy ? 'slrdl' : 'rdl', heavy ? 6 : 8);
+      lift('stepup', heavy ? 6 : 8);
+      lift(heavy || ref >= 3 ? 'slcalf' : 'calf', heavy ? 8 : 10);
+      if (heavy) lift('bkcalf', 8);
+      return out;
+    }
+    lift('slsquat', 6);
+    if (heavy) lift('slhipthrust', 8); else lift('slbridge', 10);
+    if (ref < 9) {                                            // app weeks 1-9
+      add('legraise', 3, { reps: 12 });
+      add('sideplank', 2, { hold: 25 });
+    } else add('sideplankabd', 3, { hold: ref >= 13 ? 30 : ref >= 11 ? 25 : 20 });
+    add('carry', 4, { sec: 40, alt: true });
+    add('deadbug', 2, { reps: 8 });
+    add('pallof', 2, { reps: 10 });
+    if (hasShoulders(ref)) {
+      const once = ref === TAPER ? 1 : 2;
+      for (const [id, reps] of [['sideER', 12], ['pushupplus', 10], ['pulldown', 12]]) out.push({ id, sets: once, optional: false, reps, shoulder: true });
+    }
+    return out;
+  }
 
   // -------------------------------------------------------------------------
   // Runs (treadmill). Speeds are absolute mph, written for an easy pace of 5.0;
@@ -303,68 +393,76 @@
   ];
 
   // Hands-free timings (seconds): every set has a work clock and a rest clock, so nothing needs a tap.
-  const PER_REP = 3, STEPS_SEC = 40, MIN_WORK = 20;
-  const REST_SET = 20, REST_SET_DB = 45, REST_CHANGE = 30, GET_READY = 10;
+  // Heavy main lifts: 4 s a rep, one side, a 15 s changeover, the other side, then 75 s rest.
+  // Everything else: 3 s a rep ("each side" counts twice), 45 s rest with dumbbells, 20 s without.
+  const PER_REP = 3, PER_REP_HEAVY = 4, PER_HOP = 0.5, STEPS_SEC = 40, MIN_WORK = 20;
+  const REST_SET = 20, REST_SET_DB = 45, REST_HEAVY = 75, REST_HOP = 45, CHANGE_SIDES = 15, REST_CHANGE = 30, GET_READY = 10;
   const isDb = load => load === 'db1' || load === 'db2';
-  function equipment(id, weights) {
-    const ex = EX[id], w = (weights && weights[id] && weights[id].w) || ex.start;
-    return ex.load === 'db1' ? 'one dumbbell, ' + w + ' pounds' : ex.load === 'db2' ? 'two dumbbells, ' + w + ' pounds each' : ex.load === 'band' ? 'resistance band' : 'no equipment';
+  const weightOf = (id, weights) => { const w = weights && weights[id]; return w && isFinite(w.w) ? w.w : EX[id].start; };
+  // What a move uses this session: the single-leg squat is bodyweight until the Heavy phase.
+  const loadOf = (id, heavy) => (id === 'slsquat' && !heavy ? 'bw' : EX[id].load);
+  function equipment(id, weights, load) {
+    load = load || EX[id].load;
+    if (load === 'band') return 'resistance band';
+    const w = isDb(load) ? weightOf(id, weights) : 0;
+    if (!w) return 'no weight';
+    return load === 'db1' ? 'one dumbbell, ' + w + ' pounds' : 'two dumbbells, ' + w + ' pounds each';
   }
 
   // Every step is timed. `block` names the exercise a step belongs to (a rest before a new exercise
   // belongs to that new one), so per-exercise times add up to the session total.
   function strengthSteps(ref, which, weights) {
-    const def = STRENGTH[which], out = [], core10 = which === 'C';
-    const plan = core10 ? { sets: 2, optional: false } : setsFor(ref);
-    const moves = def.moves.map(id => (!core10 && ref >= PROGRESS_FROM && PROGRESSION[id]) || id);
-    const setsOf = id => (id === 'carry' ? 4 : plan.sets);
-    const holdSec = id => (core10 ? 30 : id === 'plank' ? plankSec(ref) : sidePlankSec(ref));
-    const repText = id => {
-      const ex = EX[id];
-      if (ex.hold) return holdSec(id) + ' s' + (ex.side ? ' each side' : '');
-      return id === 'carry' ? REPS.carry + ' steps' : REPS[id] + (ex.unit ? ' ' + ex.unit : ex.side ? ' each side' : '');
+    const out = [], core10 = which === 'C', moves = routine(ref, which);
+    const repText = m => {
+      const ex = EX[m.id];
+      if (m.hold) return m.hold + ' s each side';
+      if (m.sec) return m.sec + ' s';
+      return m.reps + (ex.unit ? ' ' + ex.unit : ex.side ? ' each side' : '');
     };
-    const cuesFor = id => (id === 'plank' && ref >= 12 ? EX.plank.cues.concat('Sixty seconds now.') : EX[id].cues);
-    // work time for one set, and what is said part way through it
-    function work(id) {
-      const ex = EX[id], marks = [];
-      if (ex.hold) {
-        const sec = holdSec(id), sides = ex.side ? 2 : 1, dur = Math.max(MIN_WORK, sec * sides);
-        for (let k = 0; k < sides; k++) {
-          if (k) marks.push({ at: sec * k, say: 'Switch sides.' });
-          if (id === 'sideplank' && ref >= PROGRESS_FROM) marks.push({ at: sec * (k + 1) - 10, say: 'Lift the top leg.' });
-        }
-        if (sides === 1) marks.push({ at: Math.round(dur / 2), say: 'Halfway.' });
-        return { dur, marks };
+    // the work for one set: one step, or two for a heavy one-sided lift
+    function work(m) {
+      const ex = EX[m.id];
+      const half = (dur, say) => [{ at: Math.round(dur / 2), say }];
+      if (m.hold) return [{ dur: m.hold * 2, marks: [{ at: m.hold, say: 'Switch sides.' }] }];
+      if (m.sec) return [{ dur: m.sec, marks: half(m.sec, 'Halfway.') }];
+      if (m.id === 'pogo') return [{ dur: Math.ceil(m.reps * PER_HOP), marks: [] }];
+      if (m.id === 'monsterwalk') return [{ dur: STEPS_SEC, marks: half(STEPS_SEC, 'Now back the other way.') }];
+      if (m.heavy && ex.side) {
+        const dur = Math.max(MIN_WORK, m.reps * PER_REP_HEAVY);
+        return ['Left', 'Right'].map(side => ({ dur, side, marks: half(dur, 'Halfway.') }));
       }
-      const walk = id === 'carry' || id === 'bandwalk';
-      const dur = Math.max(MIN_WORK, walk ? STEPS_SEC : REPS[id] * PER_REP * (ex.side ? 2 : 1));
-      marks.push({ at: Math.round(dur / 2), say: ex.side && id !== 'carry' ? 'Switch sides.' : 'Halfway.' });
-      return { dur, marks };
+      const dur = Math.max(MIN_WORK, m.reps * (m.heavy ? PER_REP_HEAVY : PER_REP) * (ex.side ? 2 : 1));
+      return [{ dur, marks: half(dur, ex.side ? 'Switch sides.' : 'Halfway.') }];
     }
+    const restOf = m => (m.heavy ? REST_HEAVY : m.id === 'pogo' ? REST_HOP : isDb(loadOf(m.id, m.heavy)) ? REST_SET_DB : REST_SET);
 
-    const order = [];                                       // [exercise, set number]
-    if (core10) for (let n = 1; n <= 2; n++) for (const id of moves) order.push([id, n]);
-    else for (const id of moves) for (let n = 1; n <= setsOf(id); n++) order.push([id, n]);
+    const order = [];                                       // [move, set number]
+    if (core10) for (let n = 1; n <= 2; n++) for (const m of moves) order.push([m, n]);
+    else for (const m of moves) for (let n = 1; n <= m.sets; n++) order.push([m, n]);
 
-    if (which === 'B') WARMUP.forEach((w, k) => out.push({ t: 'timed', block: 'wu-' + w.fig, fig: w.fig, title: w.title, head: 'WARM-UP', tone: 'easy', dur: w.dur,
+    if (which === 'B') WARMUP.forEach(w => out.push({ t: 'timed', block: 'wu-' + w.fig, fig: w.fig, title: w.title, head: 'WARM-UP', tone: 'easy', dur: w.dur,
       setNo: 1, sets: 1, reps: w.dur + ' s', dose: w.dur + ' s', load: 'bw', cues: [w.sub], marks: [], say: 'Warm up. ' + w.title + '. ' + w.sub }));
 
     let prev = null;
-    order.forEach(([id, n]) => {
-      const ex = EX[id], sets = core10 ? 2 : setsOf(id), optional = plan.optional && id !== 'carry' && n === sets && sets > 1;
-      const dose = sets + ' × ' + repText(id), cues = cuesFor(id), changed = prev !== id;
-      const common = { t: 'timed', block: id, ex: id, fig: id, title: ex.name, setNo: n, sets, optional, reps: repText(id), dose, load: ex.load, cues };
-      const next = ex.name + ', ' + equipment(id, weights);
-      if (!prev && !out.length) out.push(Object.assign({}, common, { head: 'GET READY', tone: 'rest', rest: true, dur: GET_READY, marks: [], optional: false, say: 'Get ready. ' + next + '.' }));
-      else {
-        const dur = changed ? REST_CHANGE : isDb(ex.load) ? REST_SET_DB : REST_SET;
-        out.push(Object.assign({}, common, { head: 'REST', tone: 'rest', rest: true, dur, marks: [],
-          say: 'Rest. Next: ' + (changed ? next : 'set ' + n + ' of ' + sets) + '.' }));
-      }
-      const w = work(id);
-      const intro = n === 1 ? ex.name + '. ' + sets + ' sets of ' + repText(id).replace(/ s\b/, ' seconds') + '. ' + cues[0] : ex.name + ', set ' + n + '. Go.';
-      out.push(Object.assign({}, common, { head: ex.hold ? 'HOLD' : 'WORK', tone: 'work', dur: w.dur, marks: w.marks, say: intro }));
+    order.forEach(([m, n]) => {
+      const id = m.id, ex = EX[id], sets = m.sets, load = loadOf(id, m.heavy), cues = ex.cues, changed = prev !== id;
+      const optional = m.optional && n === sets && sets > 1;
+      const dose = sets + ' × ' + repText(m);
+      const common = { t: 'timed', block: id, ex: id, fig: id, title: ex.name, setNo: n, sets, optional, reps: repText(m), dose, load, cues,
+        heavy: !!m.heavy, warm: !!m.warm, note: m.heavy && isDb(load) ? HEAVY_NOTE : '' };
+      const next = ex.name + ', ' + equipment(id, weights, load);
+      const rest = (dur, say, extra) => out.push(Object.assign({}, common, { head: 'REST', tone: 'rest', rest: true, dur, marks: [], say }, extra));
+      if (!prev && !out.length) rest(GET_READY, 'Get ready. ' + next + '.', { head: 'GET READY', optional: false });
+      else rest(changed ? REST_CHANGE : restOf(m), 'Rest. Next: ' + (changed ? next : 'set ' + n + ' of ' + sets) + '.');
+      const hand = m.alt ? (n % 2 ? 'Left' : 'Right') : '';
+      work(m).forEach((w, k) => {
+        if (k) rest(CHANGE_SIDES, 'Switch sides.', { head: 'SWITCH SIDES', change: true });
+        let say = n === 1 ? ex.name + '. ' + sets + (sets === 1 ? ' set of ' : ' sets of ') + repText(m).replace(/ s\b/, ' seconds') + '. ' + cues[0] : ex.name + ', set ' + n + '. Go.';
+        if (hand) say += ' ' + hand + ' hand.';
+        if (w.side) say = k ? w.side + ' side. Go.' : say + ' ' + w.side + ' side first.';
+        out.push(Object.assign({}, common, { head: m.hold ? 'HOLD' : m.warm ? 'WARM-UP' : 'WORK', tone: 'work', dur: w.dur, marks: w.marks, say },
+          w.side ? { side: w.side + ' side' } : hand ? { side: hand + ' hand' } : null));
+      });
       prev = id;
     });
     return out;
@@ -422,8 +520,8 @@
   // -------------------------------------------------------------------------
   const PHASES = [
     [1, 5, 'Base 1', 'Learn the strength moves, test FTP, easy running.'],
-    [6, 9, 'Base 2', 'Longer rides, sweet spot on the bike, short pickups on the run.'],
-    [10, 13, 'Build 1', 'Tempo running, threshold riding, first brick. Single-leg strength.'],
+    [6, 9, 'Base 2', 'Longer rides, sweet spot on the bike, short pickups on the run. Heavy lifting starts.'],
+    [10, 13, 'Build 1', 'Tempo running, threshold riding, first brick.'],
     [14, 17, 'Build 2', 'Ride reaches 90 minutes, run reaches 4.5 miles. Swimming starts.'],
     [18, 22, 'Peak', 'Full 1.5× distances in each sport, then a race rehearsal.'],
     [23, 23, 'Taper', 'Less volume, a little speed, fresh legs.'],
@@ -447,23 +545,29 @@
         add(dow, Object.assign({ tag: 'bike', type: 'bike', workoutId: wid, title: 'Bike: ' + (def ? def.name : wid), blurb: def ? def.desc : '' }, extra));
       };
       const run = (dow, spec, title, blurb, hips, tag) => add(dow, { tag: tag || 'run', type: 'run', spec, hips: !!hips, title, blurb });
-      const strength = (dow, which, blurb) => add(dow, { tag: which === 'C' ? 'core' : 'str', type: 'strength', which, title: STRENGTH[which].name, blurb });
+      const strength = (dow, which, blurb) => add(dow, { tag: which === 'C' ? 'core' : 'str', type: 'strength', which, blurb,
+        title: which === 'B' && hasShoulders(ref) ? 'Strength B · Hips, trunk, shoulders' : STRENGTH[which].name });
       const swim = (dow, which, blurb) => {
         const sets = SWIMS[ref][which];
         add(dow, { tag: 'swim', type: 'swim', sets, title: 'Swim: ' + swimYards(sets) + ' yards',
           blurb: (blurb ? blurb + ' ' : '') + 'Take the iPad or a screenshot to the pool. Tick each set as you finish it.' });
       };
       const light = LIGHT.includes(ref) ? 'Light week. ' : '';
-      const blurbA = light + SETS_TEXT(setsFor(ref)) + 'The first three moves warm you up, then the loaded moves.' + (ref >= PROGRESS_FROM ? ' Single-leg progressions are in.' : ' About 30 minutes.');
-      const blurbB = light + SETS_TEXT(setsFor(ref)) + 'Slow and controlled beats more reps. Stop a set when your low back starts to take over.';
+      const sp = setsFor(ref).sets;
+      const blurbA = light + (ref === TAPER ? 'Taper: 2 sets of each lift at the same weights, no hops.'
+        : ref < HEAVY_FROM ? 'Warm-up, then ' + sp + ' sets of each lift. Learn the positions before adding weight.'
+        : 'Warm-up' + (ref >= 6 ? ', hops' : '') + ', then ' + sp + ' sets of heavy one-leg lifts with long rests.');
+      const blurbB = light + (ref === TAPER ? 'Taper: 1 to 2 sets, one round for the shoulders.'
+        : 'Warm-up, then hips and trunk.' + (hasShoulders(ref) ? ' A short shoulder block at the end gets you ready to swim.' : '') +
+          ' Stop a set when your low back starts to take over.');
 
       if (ref === 0) {                                      // Kickoff: Fri, Sat, Sun only
-        strength(4, 'A', 'Learn the moves. 1 to 2 sets, light. The second set is optional.');
+        strength(4, 'A', 'Learn the moves. 1 set of each lift, light. A second set is optional.');
         bike(5, 'ramp', { blurb: 'Sets your FTP, so every later ride fits you.' });
         run(6, easyRun(20, 5.0), 'Run: 20 min easy', 'Easy running. You can talk in full sentences.', true);
       } else if (ref === 23) {                              // race week
         swim(0, 'A', '400 easy with 4 × 25 fast.');
-        strength(0, 'A', '1 set, light. Last one before the race.');
+        strength(0, 'A', 'Warm-up, then 1 easy set of split squats and calf raises. Last one before the race.');
         run(1, TUE[23][1], 'Run: ' + TUE[23][0], 'Short and relaxed, with four quick pickups to keep the legs awake.', true);
         bike(2, 'quick20');
         swim(3, 'B', 'Very easy. Open water if you can.');
@@ -520,7 +624,7 @@
     return L.join('\r\n') + '\r\n';
   }
 
-  const PLAN = { START, RACE, WEEKS_N, DOW, NOTCHES, EX, KIND, STRENGTH, SWIMS, E, TUE, LONG, BRICK, BIKES, LIGHT, PHASES, HIP_RESET, BASE_EASY, APP_URL,
+  const PLAN = { START, RACE, WEEKS_N, DOW, NOTCHES, EX, KIND, STRENGTH, SWIMS, E, TUE, LONG, BRICK, BIKES, LIGHT, PHASES, HIP_RESET, HEAVY_NOTE, routine, hasShoulders, loadOf, weightOf, BASE_EASY, APP_URL,
     dayIndex, where, dateOf, daysToRace, nudge, shifted, setsFor, guided, minutesOf, secondsOf, blocks, equipment, buildWeeks, phaseOf, isRecovery, swimYards, flatMin, ics };
   root.PLAN = PLAN;
   if (typeof module !== 'undefined' && module.exports) module.exports = PLAN;
