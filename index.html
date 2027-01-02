@@ -242,6 +242,38 @@ p{margin:0 0 10px}
   .r-sub{flex-wrap:wrap;font-size:20px;gap:4px 16px}
   .r-int .t{font-size:36px}.r-int .n{font-size:18px}
 }
+/* feedback, missed sessions, weekly review, race plan, T2, ERG off */
+.feel-opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.feel-opts .btn{padding:0 8px}
+.links{margin:2px 0}.links .btn{flex:1 1 0}
+.note.info{background:#0f1d2e;border-color:#2c5584;color:#d6e8ff}
+.miss{display:flex;gap:12px;align-items:center;background:var(--panel);border:2px solid var(--line);border-left:6px solid var(--sport);border-radius:14px;padding:10px 12px;margin-top:8px}
+.miss .btn{flex:none;font-size:18px;padding:0 16px}
+.wkcard{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;font-size:20px;border-color:#2c5584}
+.rv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+.rv-grid>.panel{margin:0}.stack>.rv-grid{margin-top:14px}
+.rv p{margin:6px 0 0}.rv h3 .muted{font-weight:500;font-size:16px}
+.rv-table{width:100%;border-collapse:collapse;font-size:19px}
+.rv-table th{color:var(--muted);font-size:14px;text-align:left;text-transform:uppercase;letter-spacing:.05em}
+.rv-table td,.rv-table th{padding:3px 6px 3px 0}.rv-table .tot td{border-top:2px solid var(--line);font-weight:700}
+.big-val{font-size:38px;font-weight:800;line-height:1.15}.big-val small{font-size:17px;font-weight:600}
+ul.plain{list-style:none;margin:0;padding:0}ul.plain li{margin:3px 0}
+.down{color:var(--z4)}
+.spark{display:flex;gap:10px;align-items:center}.spark span{flex:none;display:flex;flex-direction:column;min-width:52px}.spark b{font-size:24px}
+.spark svg{flex:1 1 0;min-width:0;height:56px}
+.t2{text-align:center;border-color:var(--accent)}
+.t2-head{font-size:22px;letter-spacing:.06em}
+.t2-num{font-size:min(20vh,30vw);font-weight:800;line-height:1.05}
+.r-btns.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+.btn.ergoff{background:var(--z4);border-color:var(--z4);color:#241c00}
+.r-top .badge.off{background:var(--z4);color:#241c00}
+@media (orientation:portrait){
+  .r-btns.six{grid-template-columns:repeat(6,1fr)}
+  .r-btns.six .btn,.r-btns.six .btn:nth-child(n+4){grid-column:span 2}
+}
+@media (max-width:620px){
+  .rv-grid{grid-template-columns:minmax(0,1fr)}
+  .miss{flex-wrap:wrap}.miss .tag{display:none}
+}
 </style>
 </head>
 <body>
@@ -255,6 +287,7 @@ p{margin:0 0 10px}
 <script src="app.js"></script>
 <script src="views.js"></script>
 <script src="plan-ui.js"></script>
+<script src="coach-ui.js"></script>
 <script src="main.js"></script>
 </body>
 </html>
