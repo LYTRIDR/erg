@@ -579,3 +579,67 @@ test('TCX for a run: Sport Running with distance per trackpoint, no watts', () =
 });
 
 require('./plan.test.js');
+
+// ---------------------------------------------------------------------------
+// Heart rate at work, and race numbers
+// ---------------------------------------------------------------------------
+const series = (n, f) => Array.from({ length: n }, (_, i) => Object.assign({ t: i }, f(i)));
+
+test('drift: second half of the constant block against the first, first 5 minutes skipped', () => {
+  // 25 min at 5.0: HR 110 for the skipped 5 min, then 140 for 10 min and 147 for 10 min
+  const run = series(1500, i => ({ target: 5, mph: null, hr: i < 300 ? 110 : i < 900 ? 140 : 147 }));
+  assert.equal(C.drift(run, 'run'), 5);
+  // a warm-up at another speed is not part of the block
+  assert.equal(C.drift(series(200, () => ({ target: 4, hr: 90 })).concat(run), 'run'), 5);
+  assert.equal(C.drift(run.slice(0, 1189), 'run'), null);                     // under 20 minutes
+  assert.equal(C.drift(series(1500, () => ({ target: 5, hr: null })), 'run'), null);
+  assert.equal(C.drift(series(1500, i => ({ target: i % 600 < 300 ? 5 : 6, hr: 140 })), 'run'), null);
+});
+
+test('drift on rides: power per beat, positive when the heart works harder', () => {
+  const ride = series(1500, i => ({ target: 180, power: 180, hr: i < 900 ? 140 : 154 }));
+  assert.equal(C.drift(ride, 'ride'), 10);
+  assert.equal(C.drift(series(1500, () => ({ target: 180, power: 180, hr: 140 })), 'ride'), 0);
+});
+
+test('efficiency: metres per heartbeat, belt speed if known, and watts per beat', () => {
+  // 6 mph = 2.68224 m/s; at 134.112 bpm that is 1.2 m per beat
+  const s = series(900, () => ({ target: 6, mph: null, hr: 134.112 }));
+  assert.equal(C.metresPerBeat(s), 1.2);
+  assert.equal(C.metresPerBeat(series(900, () => ({ target: 5, mph: 6, hr: 134.112 }))), 1.2);
+  assert.equal(C.metresPerBeat(s.slice(0, 500)), null);
+  assert.equal(C.powerPerBeat(series(900, () => ({ power: 210, hr: 140 }))), 1.5);
+  assert.equal(C.powerPerBeat(series(900, () => ({ power: 210, hr: null }))), null);
+});
+
+test('easy ceiling: 77% of the test maximum; warns after 120 s, then at most every 5 minutes', () => {
+  assert.equal(C.easyCeilingFrom(190), 146);
+  assert.equal(C.easyCeilingFrom(0), null);
+  const m = C.hrCeilingMonitor(), warned = [];
+  for (let t = 1; t <= 1000; t++) if (m.feed(t, 150, 146, true)) warned.push(t);
+  assert.deepEqual(warned, [120, 420, 720]);
+  const b = C.hrCeilingMonitor();                       // a dip, a dropout or a hard block starts the count again
+  for (let t = 1; t <= 600; t++) assert.equal(b.feed(t, t % 100 === 0 ? 140 : 150, 146, true), false);
+  assert.equal(C.hrCeilingMonitor().feed(1, null, 146, true), false);
+});
+
+test('race plan numbers for FTP 250 and a steady speed of 6.3 mph', () => {
+  const r = C.racePlan({ ftp: 250, steadyMph: 6.3, swim750Sec: 900, t2Sec: 95 });
+  assert.deepEqual([r.bike.lo, r.bike.hi], [220, 230]);
+  assert.equal(r.bike.sec, Math.round(25000 / C.roadSpeed(225)));
+  assert.ok(r.bike.sec > 38 * 60 && r.bike.sec < 46 * 60, r.bike.sec);
+  assert.deepEqual([r.run.mph, r.run.firstMph], [6.3, 6.1]);
+  assert.equal(r.run.sec, 1785);                        // 29:45
+  assert.equal(r.swim.sec, Math.round(900 * 500 / 685.8));
+  assert.equal(r.total, r.swim.sec + r.bike.sec + r.run.sec + 95);
+  assert.equal(C.racePlan({ ftp: 250, steadyMph: 6.3 }).total, null);
+  assert.equal(C.racePlan({ steadyMph: 6.3 }).bike, null);
+});
+
+test('race rehearsal ride: flattens and totals 90 minutes', () => {
+  const f = C.flattenWorkout(byId('rehearsal'), 250);
+  assert.equal(f.duration, 5400);
+  assert.equal(f.segments.filter(s => s.from === 0.9 && s.dur === 900).length, 3);
+  assert.equal(f.segments.filter(s => s.from === 0.55 && s.dur === 180).length, 2);
+  assert.deepEqual([f.segments[0].from, f.segments[0].to, f.segments[0].dur, f.segments[f.segments.length - 1].dur], [0.5, 0.75, 600, 300]);
+});
